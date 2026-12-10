@@ -189,11 +189,7 @@ var AnswerOptions = map[string]any{"temperature": 0.2, "num_ctx": 8192, "num_pre
 // Chat streams a reply, calling onToken for each piece of text. Generation
 // stops if the model starts copying a source marker back out.
 func (c *Client) Chat(ctx context.Context, model string, msgs []Message, onToken func(string) error) error {
-	opts := map[string]any{"stop": []string{srcMarker}}
-	for k, v := range AnswerOptions {
-		opts[k] = v
-	}
-	return c.chat(ctx, model, msgs, opts, onToken)
+	return c.chat(ctx, model, msgs, AnswerOpts(), onToken)
 }
 
 func (c *Client) chat(ctx context.Context, model string, msgs []Message, opts map[string]any, onToken func(string) error) error {

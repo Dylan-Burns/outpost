@@ -40,7 +40,7 @@ type Server struct {
 	Catalog     *catalog.Provider
 	Jobs        *jobs.Manager
 	Kiwix       *kiwix.Manager
-	AI          *ai.Client
+	AI          ai.Engine // nil: no assistant on this node
 	Logger      *log.Logger
 	DataDir     string
 	MapsDir     string

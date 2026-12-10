@@ -23,34 +23,9 @@ var TopicsStyle = "v1"
 
 // TopicsWith asks the model to name the articles that would answer a question.
 func (c *Client) TopicsWith(model string) Topics {
-	return func(ctx context.Context, q string) []string {
-		var b strings.Builder
-		prompt := topicsPrompt
-		if TopicsStyle == "v2" {
-			prompt = topicsPrompt2
-		}
-		err := c.chat(ctx, model, []Message{{Role: "system", Content: prompt}, {Role: "user", Content: scrub(q, "")}},
-			// The same context size as answers: Ollama reloads a model
-			// whenever it changes, 2 to 5 seconds each time on a CPU.
-			map[string]any{"temperature": 0, "num_ctx": AnswerOptions["num_ctx"], "num_predict": 48},
-			func(s string) error { b.WriteString(s); return nil })
-		if err != nil {
-			return nil
-		}
-		var out []string
-		for _, line := range strings.Split(b.String(), "\n") {
-			t := strings.TrimSpace(topicLineRE.ReplaceAllString(strings.TrimSpace(line), ""))
-			t = strings.NewReplacer("_", " ", "-", " ").Replace(t)
-			if len(t) < 3 || len(t) > 60 || strings.Count(t, " ") > 6 || strings.HasSuffix(t, ":") {
-				continue
-			}
-			out = append(out, t)
-			if len(out) == 3 {
-				break
-			}
-		}
-		return out
-	}
+	return TopicsFrom(func(ctx context.Context, msgs []Message, opts map[string]any, onToken func(string) error) error {
+		return c.chat(ctx, model, msgs, opts, onToken)
+	})
 }
 
 // emergencies names the subject of the commonest emergencies people describe

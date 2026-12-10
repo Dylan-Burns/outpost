@@ -40,7 +40,7 @@ type Manager struct {
 	Catalog func() *catalog.Catalog
 	DL      *Downloader
 	Kiwix   *kiwix.Manager
-	AI      *ai.Client
+	AI      ai.Engine
 	Paths   Paths
 	Logger  *log.Logger
 	// Extract cuts map regions. Nil means the pmtiles program at Paths.PMTiles.
