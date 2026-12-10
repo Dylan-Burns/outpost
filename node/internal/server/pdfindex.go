@@ -15,17 +15,21 @@ import (
 // assistant can read survival and medical manuals that kiwix cannot search.
 // Text is cached per archive under DataDir, so only new archives cost time.
 func (s *Server) RunPDFIndex(ctx context.Context) {
-	exe, err := os.Executable()
-	if err != nil {
-		s.logf("pdf index: %v", err)
-		return
+	extract := s.PDFExtract
+	if extract == nil {
+		exe, err := os.Executable()
+		if err != nil {
+			s.logf("pdf index: %v", err)
+			return
+		}
+		// Each PDF is read by a child process with a time and memory limit.
+		extract = pdfindex.Subprocess(exe, "pdftext")
 	}
 	b := &pdfindex.Builder{
 		Base:     s.Kiwix.Base(),
 		CacheDir: filepath.Join(s.DataDir, "pdftext"),
 		Logf:     s.logf,
-		// Each PDF is read by a child process with a time and memory limit.
-		Extract: pdfindex.Subprocess(exe, "pdftext"),
+		Extract:  extract,
 	}
 	var last string
 	wait := 20 * time.Second

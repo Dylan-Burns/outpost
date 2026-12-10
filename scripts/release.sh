@@ -15,7 +15,7 @@ OUT="$ROOT/site/public/releases/v$VERSION"
 echo "==> dashboard"
 (cd "$ROOT/node/web" && npm ci --silent && npx tsc --noEmit && node build.mjs)
 echo "==> tests"
-(cd "$ROOT/node" && go vet ./... && GOOS=windows go vet ./... && go test -count=1 ./...)
+(cd "$ROOT/node" && go vet ./... && GOOS=windows go vet ./... && GOOS=ios GOARCH=arm64 go build ./internal/... && go test -count=1 ./...)
 command -v zip >/dev/null 2>&1 || { echo "zip is needed to pack the Windows build" >&2; exit 1; }
 
 rm -rf "$OUT" && mkdir -p "$OUT"

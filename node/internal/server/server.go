@@ -51,6 +51,9 @@ type Server struct {
 	SetupCode func() string
 	// ClearSetupCode is called once the node has been claimed.
 	ClearSetupCode func()
+	// PDFExtract reads the text of a PDF's pages. Nil means a child process
+	// of this program, which the Apple app cannot start.
+	PDFExtract func(ctx context.Context, body []byte) ([]string, error)
 	// OwnerToken is set by the Apple app: a request that carries it as the
 	// outpost_owner cookie is the administrator, and nobody else can be.
 	OwnerToken string

@@ -39,13 +39,8 @@ func probe(in *Info) {
 			f.Close()
 		}
 		in.GPU = linuxGPU()
-	case "darwin":
-		if out, err := exec.Command("sysctl", "-n", "hw.memsize").Output(); err == nil {
-			in.MemBytes, _ = strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64)
-		}
-		if out, err := exec.Command("sysctl", "-n", "machdep.cpu.brand_string").Output(); err == nil {
-			in.CPU = strings.TrimSpace(string(out))
-		}
+	case "darwin", "ios":
+		probeApple(in)
 	}
 }
 

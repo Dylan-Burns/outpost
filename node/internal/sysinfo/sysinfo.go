@@ -22,6 +22,11 @@ type Info struct {
 	Uptime   int64  `json:"uptimeSeconds"`
 }
 
+// Override, when set, has the last word on what Collect reports. The Apple
+// app sets it: an app is allowed less memory than the device has, and the
+// device's name is not its host name.
+var Override func(*Info)
+
 var started = time.Now()
 
 // Collect gathers what it can; missing facts are left empty.
@@ -29,6 +34,9 @@ func Collect() Info {
 	in := Info{OS: runtime.GOOS, Arch: runtime.GOARCH, Cores: runtime.NumCPU(), Uptime: int64(time.Since(started).Seconds())}
 	in.Hostname, _ = os.Hostname()
 	probe(&in)
+	if Override != nil {
+		Override(&in)
+	}
 	return in
 }
 
