@@ -43,6 +43,8 @@ type Manager struct {
 	AI      *ai.Client
 	Paths   Paths
 	Logger  *log.Logger
+	// Extract cuts map regions. Nil means the pmtiles program at Paths.PMTiles.
+	Extract maps.Extractor
 	// MaxAttempts bounds retries of transient failures.
 	MaxAttempts int
 	// RetryDelay is the first retry delay; it doubles up to 2 minutes.
@@ -843,7 +845,11 @@ func (m *Manager) installMap(ctx context.Context, job state.Job, it *catalog.Ite
 	}
 	m.phase(job.ID, "downloading")
 	prog := m.progress(job.ID)
-	err = maps.Extract(ctx, m.Paths.PMTiles, build, geometry, maxzoom, tmp, func(n int64) { prog(n, it.Size) })
+	cut := m.Extract
+	if cut == nil {
+		cut = maps.Exec(m.Paths.PMTiles)
+	}
+	err = maps.Extract(ctx, cut, build, geometry, maxzoom, tmp, func(n int64) { prog(n, it.Size) })
 	if err != nil {
 		os.Remove(tmp)
 		return err

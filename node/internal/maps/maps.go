@@ -22,27 +22,38 @@ import (
 	"github.com/Dylan-Burns/outpost/node/internal/fsutil"
 )
 
-// Extract cuts a region (geometry file, or the whole world when geometry is
-// empty) up to maxzoom from the planet build into out. progress receives the
-// bytes written so far.
-func Extract(ctx context.Context, pmtilesBin, build, geometry string, maxzoom int, out string, progress func(int64)) error {
-	if _, err := os.Stat(pmtilesBin); err != nil {
-		return errors.New("the pmtiles tool is not installed")
+// Extractor cuts a region (a geometry file, or the whole world when geometry
+// is empty) up to maxzoom from the planet build at the URL build into the
+// file out.
+type Extractor func(ctx context.Context, build, geometry string, maxzoom int, out string) error
+
+// Exec is the Extractor that runs the pmtiles program.
+func Exec(pmtilesBin string) Extractor {
+	return func(ctx context.Context, build, geometry string, maxzoom int, out string) error {
+		if _, err := os.Stat(pmtilesBin); err != nil {
+			return errors.New("the pmtiles tool is not installed")
+		}
+		args := []string{"extract", build, out, "--maxzoom=" + strconv.Itoa(maxzoom), "--download-threads=4"}
+		if geometry != "" {
+			args = append(args, "--region="+geometry)
+		}
+		cmd := exec.CommandContext(ctx, pmtilesBin, args...)
+		var stderr bytes.Buffer
+		cmd.Stderr = &limitedWriter{w: &stderr, n: 64 << 10}
+		cmd.Stdout = io.Discard
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("pmtiles extract failed: %v: %s", err, lastLine(stderr.String()))
+		}
+		return nil
 	}
-	args := []string{"extract", build, out, "--maxzoom=" + strconv.Itoa(maxzoom), "--download-threads=4"}
-	if geometry != "" {
-		args = append(args, "--region="+geometry)
-	}
+}
+
+// Extract cuts a region with run into out, removing what a failed cut left
+// behind. progress receives the bytes written so far.
+func Extract(ctx context.Context, run Extractor, build, geometry string, maxzoom int, out string, progress func(int64)) error {
 	os.Remove(out)
-	cmd := exec.CommandContext(ctx, pmtilesBin, args...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &limitedWriter{w: &stderr, n: 64 << 10}
-	cmd.Stdout = io.Discard
-	if err := cmd.Start(); err != nil {
-		return err
-	}
 	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	go func() { done <- run(ctx, build, geometry, maxzoom, out) }()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
@@ -53,7 +64,7 @@ func Extract(ctx context.Context, pmtilesBin, build, geometry string, maxzoom in
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
-				return fmt.Errorf("pmtiles extract failed: %v: %s", err, lastLine(stderr.String()))
+				return err
 			}
 			if st, err := os.Stat(out); err != nil || st.Size() < 127 {
 				return errors.New("pmtiles extract produced no archive")
