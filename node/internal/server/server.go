@@ -505,7 +505,13 @@ func (s *Server) ServeOn(ctx context.Context, dashLn, libLn net.Listener) error 
 	}
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	dash.Shutdown(sctx)
-	lib.Shutdown(sctx)
+	// Connections still busy when the time is up (a client that stopped
+	// reading a long download) are closed, so nothing keeps running.
+	if dash.Shutdown(sctx) != nil {
+		dash.Close()
+	}
+	if lib.Shutdown(sctx) != nil {
+		lib.Close()
+	}
 	return nil
 }

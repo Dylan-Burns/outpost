@@ -67,7 +67,9 @@ func modelFor(c *Catalog, memBytes uint64) *Item {
 	var best *Item
 	for i := range c.Items {
 		it := &c.Items[i]
-		if it.Kind != KindModel || it.Rank <= 0 || memGB < float64(it.RAMGB)*1.25 {
+		// A model with no file is for Ollama on a computer; a device that
+		// runs models itself cannot download it.
+		if it.Kind != KindModel || it.File == "" || it.Rank <= 0 || memGB < float64(it.RAMGB)*1.25 {
 			continue
 		}
 		if best == nil || it.Rank < best.Rank {

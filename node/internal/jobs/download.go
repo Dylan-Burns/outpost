@@ -80,6 +80,17 @@ func (d *Downloader) Fetch(ctx context.Context, url, partPath, wantSHA string, s
 // a large file; rereading receives how far that has got, so the person
 // waiting can be shown that work is being done.
 func (d *Downloader) FetchResuming(ctx context.Context, url, partPath, wantSHA string, size int64, progress, rereading Progress) error {
+	return d.fetch(ctx, url, partPath, wantSHA, size, 0, progress, rereading)
+}
+
+// FetchUpTo is Fetch for a file whose exact size is not known, only that it
+// is at most max bytes: a server that sends more is cut off and the partial
+// file removed.
+func (d *Downloader) FetchUpTo(ctx context.Context, url, partPath, wantSHA string, max int64, progress Progress) error {
+	return d.fetch(ctx, url, partPath, wantSHA, 0, max, progress, nil)
+}
+
+func (d *Downloader) fetch(ctx context.Context, url, partPath, wantSHA string, size, max int64, progress, rereading Progress) error {
 	if !strings.HasPrefix(url, "https://") && !(d.AllowHTTP && strings.HasPrefix(url, "http://")) {
 		return errPermanent{fmt.Errorf("refusing non-https URL")}
 	}
@@ -96,7 +107,7 @@ func (d *Downloader) FetchResuming(ctx context.Context, url, partPath, wantSHA s
 	if err != nil {
 		return err
 	}
-	if size > 0 && have > size {
+	if (size > 0 && have > size) || (max > 0 && have > max) {
 		// Longer than the catalog says: start over.
 		if err := f.Truncate(0); err != nil {
 			return err
@@ -163,6 +174,11 @@ func (d *Downloader) FetchResuming(ctx context.Context, url, partPath, wantSHA s
 					if size > 0 && have > size {
 						f.Truncate(0)
 						return errPermanent{errors.New("the server sent more data than the catalog lists")}
+					}
+					if max > 0 && have > max {
+						f.Close()
+						os.Remove(partPath)
+						return errPermanent{errors.New("the server sent more data than the file can be")}
 					}
 					if progress != nil && time.Since(last) > 250*time.Millisecond {
 						progress(have, total)

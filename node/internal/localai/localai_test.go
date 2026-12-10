@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Dylan-Burns/outpost/node/internal/ai"
 	"github.com/Dylan-Burns/outpost/node/internal/catalog"
@@ -113,6 +114,9 @@ func TestPullVerifies(t *testing.T) {
 	}
 	if models, _ := e2.List(ctx); len(models) != 0 {
 		t.Fatalf("List lists a file that failed its checksum: %v", models)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "downloads", "tiny.gguf.part")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a download that failed its checksum was kept")
 	}
 }
 
@@ -240,3 +244,90 @@ func TestDeleteAndVersion(t *testing.T) {
 }
 
 var _ ai.Engine = (*Engine)(nil)
+
+// blockingRunner writes a token every 50 ms until it is told to stop.
+type blockingRunner struct {
+	fakeRunner
+	started chan struct{}
+}
+
+func (b *blockingRunner) Chat(_, _ string, onToken func(string) bool) error {
+	close(b.started)
+	for i := 0; i < 400; i++ { // 20 seconds if never stopped
+		if !onToken("word ") {
+			return errors.New("stopped by the caller")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return nil
+}
+
+// A memory warning in the middle of an answer frees the model at once,
+// instead of waiting for the answer to finish (Review focus 3).
+func TestUnloadDuringAnAnswer(t *testing.T) {
+	e, _, _ := setup(t, serveModel)
+	ctx := context.Background()
+	if err := e.Pull(ctx, "tiny:1b", nil); err != nil {
+		t.Fatal(err)
+	}
+	r := &blockingRunner{started: make(chan struct{})}
+	e.Run = r
+	done := make(chan error, 1)
+	go func() { done <- e.Chat(ctx, "tiny:1b", nil, func(string) error { return nil }) }()
+	<-r.started
+	start := time.Now()
+	e.Unload()
+	if time.Since(start) > time.Second {
+		t.Fatalf("Unload waited %v for the answer to finish", time.Since(start))
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrOutOfMemory) {
+			t.Fatalf("the interrupted answer ended with %v, want ErrOutOfMemory", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the answer kept going after the model was unloaded")
+	}
+	if r.unloads != 1 {
+		t.Fatalf("the runner was unloaded %d times, want 1", r.unloads)
+	}
+}
+
+// A request the person has already left does not load a model.
+func TestChatAfterCancelDoesNothing(t *testing.T) {
+	e, r, _ := setup(t, serveModel)
+	e.Pull(context.Background(), "tiny:1b", nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := e.Chat(ctx, "tiny:1b", nil, func(string) error { return nil }); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Chat with a cancelled request: %v", err)
+	}
+	if len(r.loads) != 0 {
+		t.Fatal("a cancelled request loaded the model")
+	}
+}
+
+// A server that sends far more than the model should be is cut off, not
+// left to fill the device.
+func TestPullRefusesAnOversizedFile(t *testing.T) {
+	huge := strings.Repeat("x", 40<<20)
+	e, _, dir := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		http.ServeContent(w, r, "tiny.gguf", time0, strings.NewReader(huge))
+	})
+	err := e.Pull(context.Background(), "tiny:1b", nil)
+	if err == nil || !jobs.IsPermanent(err) || !strings.Contains(err.Error(), "more data") {
+		t.Fatalf("Pull of an oversized file: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "downloads", "tiny.gguf.part")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the oversized download was left on the device")
+	}
+}
+
+func TestPullChecksSpace(t *testing.T) {
+	e, _, _ := setup(t, serveModel)
+	e.Free = func(string) (uint64, uint64, error) { return 1 << 20, 1 << 30, nil }
+	err := e.Pull(context.Background(), "tiny:1b", nil)
+	if err == nil || !jobs.IsPermanent(err) || !strings.Contains(err.Error(), "not enough disk space") {
+		t.Fatalf("Pull with no room: %v", err)
+	}
+}

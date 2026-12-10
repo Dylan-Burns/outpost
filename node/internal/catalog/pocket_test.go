@@ -89,3 +89,18 @@ func TestPocketPicksAModelThatFits(t *testing.T) {
 		t.Fatalf("with 3 GB of memory a model was chosen: %v", sel.Models)
 	}
 }
+
+// A model the device cannot download (no file for it) is never picked.
+func TestPocketSkipsModelsWithoutAFile(t *testing.T) {
+	c, _ := ParseSigned(Embedded, EmbeddedSig, key(t))
+	best := Pocket(c, 200*gb, 16_000_000_000).Models[0]
+	for i := range c.Items {
+		if c.Items[i].ID == best {
+			c.Items[i].URL, c.Items[i].File, c.Items[i].SHA256 = "", "", ""
+		}
+	}
+	sel := Pocket(c, 200*gb, 16_000_000_000)
+	if len(sel.Models) != 1 || sel.Models[0] == best {
+		t.Fatalf("with %s not downloadable, Pocket chose %v", best, sel.Models)
+	}
+}

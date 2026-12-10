@@ -40,9 +40,43 @@ type Engine struct {
 	Catalog func() *catalog.Catalog
 	Run     Runner // nil: no model can run here (the simulator); Version fails
 	Name    string // what Version reports, e.g. "llama.cpp b13146"
+	// Free reports the free and total bytes where Dir is; nil means
+	// fsutil.DiskSpace.
+	Free func(path string) (free, total uint64, err error)
 
 	mu     sync.Mutex // held while a model loads or answers: one at a time
 	loaded string     // file name of the loaded model, "" for none
+
+	// The answer being written, so that Unload and Delete can stop it
+	// instead of waiting for it to finish.
+	stopMu   sync.Mutex
+	stopChat context.CancelCauseFunc
+}
+
+// ErrOutOfMemory ends an answer that was stopped because the model had to
+// be unloaded: the device was short of memory, or the app left the screen.
+var ErrOutOfMemory = errors.New("The assistant ran out of memory on this device")
+
+// reserve is the space kept free on the device beyond the model file.
+const reserve = 512 << 20
+
+// maxFile is the largest a model's file may be: the catalog's size is
+// Ollama's, which differs a little from the file's, so it is a bound, not
+// the exact size.
+func maxFile(it *catalog.Item) int64 {
+	if it.Size <= 0 {
+		return 64 << 30
+	}
+	return it.Size + it.Size/4 + 16<<20
+}
+
+// interrupt stops the answer being written, if any.
+func (e *Engine) interrupt() {
+	e.stopMu.Lock()
+	if e.stopChat != nil {
+		e.stopChat(ErrOutOfMemory)
+	}
+	e.stopMu.Unlock()
 }
 
 var errNotHere = errors.New("this model is not available on this device")
@@ -114,13 +148,27 @@ func (e *Engine) Pull(ctx context.Context, name string, progress func(done, tota
 			return permanent(err)
 		}
 	}
-	// The catalog's size is Ollama's, which differs from the file's; the
-	// SHA-256 is what proves the file.
-	if err := e.DL.FetchResuming(ctx, it.URL, part, it.SHA256, 0, progress, nil); err != nil {
+	limit := maxFile(it)
+	free := e.Free
+	if free == nil {
+		free = fsutil.DiskSpace
+	}
+	var have int64
+	if st, err := os.Stat(part); err == nil {
+		have = st.Size()
+	}
+	if f, _, err := free(e.Dir); err == nil && int64(f)+have < limit+reserve {
+		return permanent(fmt.Errorf("not enough disk space: %s needed, %s free", gigabytes(limit+reserve-have), gigabytes(int64(f))))
+	}
+	// The catalog's size is Ollama's, which differs a little from the
+	// file's: it bounds the download, and the SHA-256 proves the file.
+	if err := e.DL.FetchUpTo(ctx, it.URL, part, it.SHA256, limit, progress); err != nil {
 		return err
 	}
 	return os.Rename(part, dest)
 }
+
+func gigabytes(n int64) string { return fmt.Sprintf("%.1f GB", float64(n)/1e9) }
 
 // Delete removes a model's file, unloading it first.
 func (e *Engine) Delete(_ context.Context, name string) error {
@@ -128,6 +176,7 @@ func (e *Engine) Delete(_ context.Context, name string) error {
 	if err != nil {
 		return nil // nothing of ours to remove
 	}
+	e.interrupt()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.loaded == it.File {
@@ -153,6 +202,7 @@ func (e *Engine) Warm(_ context.Context, model string) error {
 // Unload frees the loaded model: when the app leaves the screen, or when
 // the system is short of memory.
 func (e *Engine) Unload() {
+	e.interrupt()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.unloadLocked()
@@ -211,13 +261,26 @@ func (e *Engine) chat(ctx context.Context, model string, msgs []ai.Message, opts
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err // the person has gone: do not load a model for nobody
+	}
 	if err := e.loadLocked(model); err != nil {
 		return err
 	}
+	cctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	e.stopMu.Lock()
+	e.stopChat = cancel
+	e.stopMu.Unlock()
+	defer func() {
+		e.stopMu.Lock()
+		e.stopChat = nil
+		e.stopMu.Unlock()
+	}()
 	var stopped error
 	err = e.Run.Chat(string(mj), string(oj), func(tok string) bool {
-		if ctx.Err() != nil {
-			stopped = ctx.Err()
+		if cctx.Err() != nil {
+			stopped = context.Cause(cctx)
 			return false
 		}
 		if err := onToken(tok); err != nil {
@@ -226,6 +289,9 @@ func (e *Engine) chat(ctx context.Context, model string, msgs []ai.Message, opts
 		}
 		return true
 	})
+	if errors.Is(context.Cause(cctx), ErrOutOfMemory) {
+		return ErrOutOfMemory
+	}
 	if stopped != nil {
 		return stopped
 	}

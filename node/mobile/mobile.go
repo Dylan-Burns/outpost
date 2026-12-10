@@ -95,6 +95,7 @@ type Node struct {
 	mu        sync.Mutex
 	dashPort  int
 	libPort   int
+	kiwixPort int
 	serving   bool
 	stopServe context.CancelFunc
 	served    chan struct{} // closed when ServeOn and the library have stopped
@@ -212,7 +213,7 @@ func Start(cfg *Config, host Host) (*Node, error) {
 		PDFExtract: hostPDF(host),
 	}
 
-	n := &Node{cfg: c, host: host, logger: logger, logw: logw, srv: srv, jm: jm, kw: kw, ai: engine}
+	n := &Node{cfg: c, host: host, logger: logger, logw: logw, srv: srv, jm: jm, kw: kw, ai: engine, kiwixPort: kiwixPort}
 	n.ctx, n.cancel = context.WithCancel(context.Background())
 	n.goRun(func() { jm.Run(n.ctx) })
 	n.goRun(func() { srv.RunPDFIndex(n.ctx) })
@@ -238,6 +239,22 @@ func (n *Node) goRun(f func()) {
 // before when they are free and on new ones when not, and starts serving.
 func (n *Node) listen() error {
 	n.mu.Lock()
+	if n.serving || n.stopped {
+		n.mu.Unlock()
+		return nil
+	}
+	prev := n.served
+	n.mu.Unlock()
+	// A Suspend may still be finishing: wait for its servers and library to
+	// stop, or the library it stops on its way out would be the new one.
+	if prev != nil {
+		select {
+		case <-prev:
+		case <-time.After(15 * time.Second):
+			return errors.New("outpost: the previous servers did not stop")
+		}
+	}
+	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.serving || n.stopped {
 		return nil
@@ -255,9 +272,10 @@ func (n *Node) listen() error {
 	n.libPort = lib.Addr().(*net.TCPAddr).Port
 	n.srv.LibraryPort = n.libPort
 	// The library engine's own port, if another program took it meanwhile.
-	if !portFree(n.kw.Port) {
+	if !portFree(n.kiwixPort) {
 		if p, err := freePort(); err == nil {
-			n.kw.Port = p
+			n.kiwixPort = p
+			n.kw.SetPort(p)
 		}
 	}
 	ctx, cancel := context.WithCancel(n.ctx)
@@ -384,11 +402,10 @@ func (n *Node) Stop() {
 		n.mu.Unlock()
 		return
 	}
-	n.mu.Unlock()
-	n.Suspend()
-	n.mu.Lock()
+	// Marked first, so a Resume arriving now does not start anything.
 	n.stopped = true
 	n.mu.Unlock()
+	n.Suspend()
 	n.cancel()
 	done := make(chan struct{})
 	go func() { n.wg.Wait(); close(done) }()

@@ -33,6 +33,11 @@ func (h *fakeHost) LibraryStart(port int) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.starts = append(h.starts, port)
+	// Like the real engine: starting it again replaces what was running.
+	if h.lib != nil {
+		h.lib.Close()
+		h.lib = nil
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:"+itoa(port))
 	if err != nil {
 		return err
@@ -43,6 +48,8 @@ func (h *fakeHost) LibraryStart(port int) error {
 }
 
 func (h *fakeHost) LibraryStop() {
+	// Like the real engine, stopping takes a moment.
+	time.Sleep(150 * time.Millisecond)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.stops++
@@ -199,5 +206,51 @@ func waitFor(t *testing.T, ok func() bool, what string) {
 			t.Fatalf("timed out waiting for %s", what)
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// Stop wins over a Resume that arrives at the same moment: nothing is left
+// serving afterwards.
+func TestStopWhileResuming(t *testing.T) {
+	for i := 0; i < 8; i++ {
+		n, h, _ := start(t)
+		n.Suspend()
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); n.Resume() }()
+		go func() { defer wg.Done(); n.Stop() }()
+		wg.Wait()
+		n.Stop()
+		if _, _, err := get(t, n, n.DashboardURL()+"/api/status"); err == nil {
+			t.Fatalf("round %d: the dashboard answers after Stop", i)
+		}
+		waitFor(t, func() bool { h.mu.Lock(); defer h.mu.Unlock(); return h.lib == nil }, "the library to stop")
+	}
+}
+
+// A Resume that comes while a Suspend is still finishing leaves the
+// library running, not stopped by the old one on its way out.
+func TestResumeDuringSuspend(t *testing.T) {
+	for i := 0; i < 8; i++ {
+		n, h, _ := start(t)
+		waitFor(t, func() bool { h.mu.Lock(); defer h.mu.Unlock(); return h.lib != nil }, "the library to start")
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); n.Suspend() }()
+		go func() { defer wg.Done(); time.Sleep(time.Millisecond); n.Resume() }()
+		wg.Wait()
+		n.Resume() // in case the Resume came first and the Suspend second
+		if code, _, err := get(t, n, n.DashboardURL()+"/api/status"); err != nil || code != 200 {
+			t.Fatalf("round %d: the dashboard does not answer: %d %v", i, code, err)
+		}
+		waitFor(t, func() bool { h.mu.Lock(); defer h.mu.Unlock(); return h.lib != nil }, "the library to run again")
+		time.Sleep(300 * time.Millisecond)
+		h.mu.Lock()
+		running := h.lib != nil
+		h.mu.Unlock()
+		if !running {
+			t.Fatalf("round %d: the library was stopped again after Resume", i)
+		}
+		n.Stop()
 	}
 }

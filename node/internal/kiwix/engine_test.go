@@ -104,3 +104,23 @@ func TestAvailableWithEngine(t *testing.T) {
 		t.Fatal("a manager with an engine and no programs should be available")
 	}
 }
+
+// The Apple app moves the library to a new port while other goroutines read
+// its address (run with -race).
+func TestPortChangesSafely(t *testing.T) {
+	m := &Manager{Port: 1000}
+	done := make(chan struct{})
+	go func() {
+		for i := 0; i < 1000; i++ {
+			m.SetPort(2000 + i)
+		}
+		close(done)
+	}()
+	for i := 0; i < 1000; i++ {
+		_ = m.Base()
+	}
+	<-done
+	if m.Base() != "http://127.0.0.1:2999" {
+		t.Fatalf("Base() = %s", m.Base())
+	}
+}

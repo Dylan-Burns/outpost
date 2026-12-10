@@ -42,7 +42,21 @@ type Manager struct {
 }
 
 // Base returns the loopback URL of kiwix-serve.
-func (m *Manager) Base() string { return "http://127.0.0.1:" + strconv.Itoa(m.Port) }
+func (m *Manager) Base() string { return "http://127.0.0.1:" + strconv.Itoa(m.port()) }
+
+// SetPort moves the library to another loopback port; it takes effect the
+// next time the engine starts.
+func (m *Manager) SetPort(port int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.Port = port
+}
+
+func (m *Manager) port() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.Port
+}
 
 // Available reports whether there is an engine to serve the library: one
 // that was supplied, or the kiwix programs on disk.
@@ -125,7 +139,7 @@ func (m *Manager) Run(ctx context.Context) {
 			}
 		}
 		start := time.Now()
-		err := m.engine().Serve(ctx, m.Port, func() {
+		err := m.engine().Serve(ctx, m.port(), func() {
 			m.mu.Lock()
 			m.running = true
 			m.mu.Unlock()
