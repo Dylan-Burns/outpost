@@ -1,6 +1,6 @@
 # Outpost
 
-Outpost turns a Mac or a Linux computer you own into an offline knowledge server: Wikipedia, medical references,
+Outpost turns a Mac, a Linux computer or a Windows PC you own into an offline knowledge server: Wikipedia, medical references,
 repair guides, courses and books (ZIM archives served by kiwix-serve), street maps of the regions you
 choose (cut from the Protomaps OpenStreetMap build), and an optional local AI assistant (Ollama) that
 answers from your library and cites it. You bring the hardware; Outpost provides the installer, a
@@ -13,7 +13,14 @@ curl -fsSL https://projectoutpost.org/install.sh | sudo bash            # add -s
 ```
 
 The same line works on macOS 13 or later (Intel and Apple Silicon) and on 64-bit Linux (amd64 and arm64).
-There is no Windows installer. Any device with a browser can use a running node.
+On Windows 10 (1809 or later) or 11, in a PowerShell opened as administrator:
+
+```
+irm https://projectoutpost.org/install.ps1 | iex
+```
+
+Any device with a browser can use a running node. On an iPhone or iPad it can be added to the Home Screen
+from Safari and then opens like an app; iOS cannot host a node.
 
 ## Layout
 
@@ -23,10 +30,11 @@ There is no Windows installer. Any device with a browser can use a running node.
 | `node/web/` | The dashboard (Preact + TypeScript, bundled with esbuild into `node/internal/server/ui/dist` and embedded) |
 | `catalog/` | `source.json` (the curated selection) and `build.py`, which resolves it into the signed catalog |
 | `install/install.sh` | The installer for macOS and Linux (also published at `/install.sh`) |
+| `install/install.ps1` | The installer for Windows, in PowerShell 5.1 (also published at `/install.ps1`) |
 | `site/` | The website (Next.js), which also hosts the catalog, region outlines, map assets and releases |
 | `scripts/release.sh` | Builds, signs and stages a release into `site/public/releases/` |
-| `tests/e2e/` | `wizard.e2e.mjs`: a fresh node in a browser (claim, wizard, downloads, offline map). `smoke.mjs`: the same over the API. `install-check.sh`: the real installer, start to finish |
-| `.github/workflows/install-e2e.yml` | Runs `install-check.sh` on Linux and Mac runners; started by hand before a release goes live |
+| `tests/e2e/` | `wizard.e2e.mjs`: a fresh node in a browser (claim, wizard, downloads, offline map). `smoke.mjs`: the same over the API. `install-check.sh`: the real installer, start to finish, and `install-check.ps1`: the same on Windows. `ios.e2e.mjs`: the dashboard in WebKit at iPhone and iPad sizes |
+| `.github/workflows/install-e2e.yml` | Runs `install-check.sh` on Linux and Mac runners and `install-check.ps1` on a Windows one; started by hand before a release goes live |
 
 ## How it fits together
 
@@ -44,12 +52,19 @@ There is no Windows installer. Any device with a browser can use a running node.
   unprivileged user with a read-only system and write access only to the data directory. On macOS a launchd
   job runs as a hidden `_outpost` account that owns only the data directory and its log. Program files and
   the `outpost` command (`/opt/outpost/cli/outpost`) are root's on both; a link in `/usr/local/bin` is made
-  only when that folder is root-only too.
-- **Releases.** `scripts/release.sh X.Y.Z` builds static binaries for Linux and macOS (amd64, arm64), writes
+  only when that folder is root-only too. On Windows the node is a service under the built-in LocalService
+  account; the program is in `C:\Program Files\Outpost`, which only administrators can change, the content
+  folder (`C:\ProgramData\Outpost`) is closed to every account but that one and the administrators, and the
+  settings are in the registry under `HKLM\SOFTWARE\Outpost`. Windows will not delete or replace a file that
+  is open, so there an archive removed while kiwix-serve still holds it is deleted once the library has let go.
+- **Releases.** `scripts/release.sh X.Y.Z` builds static binaries for Linux and macOS (amd64, arm64) and for
+  64-bit Windows (a `.zip`; an ARM PC with Windows 11 runs it too), writes
   `SHA256SUMS`, signs it (namespace `outpost-release`), and updates `releases/latest.json`. The installer
   verifies the signature with `ssh-keygen -Y verify` and pins kiwix-tools and pmtiles by checksum for each
   system and processor. Before deploying the site, push the staged release and run the `install-e2e`
   workflow (`gh workflow run install-e2e.yml`): it installs from the checkout on real Linux and Mac machines.
+  Its Windows job builds the release it installs from the checkout and signs it with a key made for the
+  test, so it runs on any branch (`-f systems=windows`).
   The commit that stages a release is tagged `vX.Y.Z`, which is what `scripts/verify-release.sh` builds.
 
 ## Check it yourself

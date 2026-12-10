@@ -3,10 +3,12 @@ import CopyCommand from "./components/CopyCommand";
 import Globe from "./components/Globe";
 import Planner from "./components/Planner";
 import Screens from "./components/Screens";
-import { bytes, loadCatalog, plannerData, releaseKeyFingerprint } from "@/lib/catalog";
+import { bytes, loadCatalog, plannerData, releaseKeyFingerprint, windowsReady } from "@/lib/catalog";
 import { INSTALL } from "@/lib/site";
 
 export default function Home() {
+  // Whether the release this site is deployed with can be installed on Windows.
+  const windows = windowsReady();
   const c = loadCatalog();
   const archives = c.items.filter((i) => i.kind === "zim").length;
   const regions = c.items.filter((i) => i.kind === "map-region").length;
@@ -50,7 +52,8 @@ export default function Home() {
             <div>
               <dt>Runs on</dt>
               <dd>
-                Mac + Linux<small>A spare computer you own</small>
+                {windows ? "Mac, Linux, Windows" : "Mac + Linux"}
+                <small>A spare computer you own</small>
               </dd>
             </div>
             <div>
@@ -112,7 +115,7 @@ export default function Home() {
                 An old laptop, a Mac mini or a small PC will do. Open the Terminal app, paste one line and press Return. That is the only typing
                 there is: the installer does the rest, and on a Mac it opens the setup page for you.
               </p>
-              <p className="spec">macOS 13+ or 64-bit Linux // signed release</p>
+              <p className="spec">{windows ? "macOS 13+, 64-bit Linux or Windows 10/11 // signed release" : "macOS 13+ or 64-bit Linux // signed release"}</p>
             </li>
             <li>
               <h3>Choose what to keep</h3>
@@ -288,11 +291,18 @@ export default function Home() {
               <strong>Which computers?</strong> Macs from about 2017 on (macOS 13 or later, Intel or Apple Silicon), and PCs or Raspberry Pis
               running 64-bit Linux such as Ubuntu.
             </p>
-            <p>
-              <strong>Only have Windows?</strong> You can read an Outpost from Windows, like from any other device. Running one on Windows
-              itself is not possible yet. A spare PC becomes an Outpost by putting Ubuntu on it, which is free; the{" "}
-              <Link href="/install#windows">install guide</Link> shows how.
-            </p>
+            {windows ? (
+              <p>
+                <strong>Have a Windows PC?</strong> Outpost installs on Windows 10 and 11 too, laptops included, with one line pasted into
+                PowerShell. The <Link href="/install#windows">install guide</Link> has the steps.
+              </p>
+            ) : (
+              <p>
+                <strong>Only have Windows?</strong> You can read an Outpost from Windows, like from any other device. Running one on Windows
+                itself is not possible yet. A spare PC becomes an Outpost by putting Ubuntu on it, which is free; the{" "}
+                <Link href="/install#windows">install guide</Link> shows how.
+              </p>
+            )}
             <p>
               <strong>Power cuts?</strong> A small solar panel and battery keep a mini PC (15–35 W) running. Add a Wi-Fi router and everyone
               nearby can connect.

@@ -228,3 +228,50 @@ func TestEnqueueDedupAndUnknown(t *testing.T) {
 		t.Fatalf("pending %d, want 1", pending)
 	}
 }
+
+// An archive that could not be deleted while the library had it open (which
+// Windows refuses) is deleted later, unless one of the same name has been
+// installed since.
+func TestTrashIsEmptiedButNeverTakesAnInstalledArchive(t *testing.T) {
+	f := newFixture(t)
+	gone := filepath.Join(f.m.Paths.Zim, "old_2025-01.zim")
+	kept := filepath.Join(f.m.Paths.Zim, "good_2026-01.zim")
+	for _, p := range []string{gone, kept} {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.m.Store.Update(func(s *state.State) error {
+		s.Installed["good"] = state.Installed{ID: "good", Kind: catalog.KindZim, File: "good_2026-01.zim"}
+		s.Trash = []string{"old_2025-01.zim", "good_2026-01.zim", "never-there.zim", "../state.json"}
+		return nil
+	})
+	if left := f.m.emptyTrash(); left != 0 {
+		t.Fatalf("%d left in the trash", left)
+	}
+	if _, err := os.Stat(gone); !os.IsNotExist(err) {
+		t.Fatal("the trashed archive is still there")
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Fatal("an installed archive was deleted with the trash")
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, "state.json")); err != nil {
+		t.Fatal("the trash reached outside the archive folder")
+	}
+	var trash []string
+	f.m.Store.View(func(s *state.State) { trash = s.Trash })
+	if len(trash) != 0 {
+		t.Fatalf("trash not cleared: %v", trash)
+	}
+
+	// A name is taken off the trash before an archive of that name is installed.
+	f.m.Store.Update(func(s *state.State) error {
+		s.Trash = []string{"a.zim", "b.zim"}
+		return nil
+	})
+	f.m.untrash("a.zim")
+	f.m.Store.View(func(s *state.State) { trash = append([]string(nil), s.Trash...) })
+	if len(trash) != 1 || trash[0] != "b.zim" {
+		t.Fatalf("untrash left %v", trash)
+	}
+}

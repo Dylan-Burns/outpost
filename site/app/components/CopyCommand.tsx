@@ -1,12 +1,13 @@
 "use client";
 import { useState } from "react";
 
-export default function CopyCommand({ command, label = "Copy" }: { command: string; label?: string }) {
+/** A line to paste, with a button that copies it. `prompt` is what the terminal shows before it: "$" in Terminal, "PS>" in PowerShell. */
+export default function CopyCommand({ command, label = "Copy", prompt = "$" }: { command: string; label?: string; prompt?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="command">
       <code>
-        <span className="prompt" aria-hidden="true">$ </span>
+        <span className="prompt" aria-hidden="true">{prompt} </span>
         {/* One span per word, so a wrapped command breaks between flags and never inside one. */}
         {command.split(" ").map((word, i) => (
           <span key={i}>

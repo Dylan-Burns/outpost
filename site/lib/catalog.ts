@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 export type Item = {
@@ -36,7 +36,7 @@ export function loadCatalog(): Catalog {
   return cached;
 }
 
-export type Release = { version: string; date: string };
+export type Release = { version: string; date: string; files?: string[] };
 export function loadRelease(): Release {
   try {
     return JSON.parse(readFileSync(path.join(process.cwd(), "public", "releases", "latest.json"), "utf8"));
@@ -54,9 +54,20 @@ export function releaseKeyFingerprint(): string {
   return `SHA256:${digest}`;
 }
 
-/** SHA-256 of the installer exactly as this site serves it. */
-export function installerDigest(): string {
-  return createHash("sha256").update(readFileSync(path.join(process.cwd(), "public", "install.sh"))).digest("hex");
+/** SHA-256 of an installer exactly as this site serves it. */
+export function installerDigest(name: "install.sh" | "install.ps1" = "install.sh"): string {
+  return createHash("sha256").update(readFileSync(path.join(process.cwd(), "public", name))).digest("hex");
+}
+
+/**
+ * Whether this site can install Outpost on Windows today: the current release
+ * was built for Windows and the Windows installer is here to be served. The
+ * pages say what is true of the release they are deployed with, so a site
+ * deployed before the first Windows release does not promise one.
+ */
+export function windowsReady(): boolean {
+  const files = loadRelease().files ?? [];
+  return files.some((f) => f.includes("-windows-")) && existsSync(path.join(process.cwd(), "public", "install.ps1"));
 }
 
 export function bytes(n: number): string {

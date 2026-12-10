@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 )
 
 // WriteFileAtomic writes data to path via a temporary file, fsync and rename,
@@ -38,7 +37,7 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 		cleanup()
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := Rename(tmp, path); err != nil {
 		cleanup()
 		return err
 	}
@@ -55,21 +54,34 @@ func SyncDir(dir string) {
 	}
 }
 
-// DiskSpace reports the bytes available to unprivileged users and the total
-// size of the filesystem holding path.
-func DiskSpace(path string) (free, total uint64, err error) {
-	var st syscall.Statfs_t
-	if err := syscall.Statfs(path, &st); err != nil {
-		return 0, 0, err
-	}
-	bs := uint64(st.Bsize)
-	return uint64(st.Bavail) * bs, uint64(st.Blocks) * bs, nil
+// Rename is os.Rename for a file something else may be reading. Windows
+// refuses to replace a file while another program holds it open (a virus
+// scanner looking at a file just written, kiwix-serve rereading its library),
+// so there the rename is tried again for a few seconds before it is given up.
+func Rename(from, to string) error {
+	return retryBusy(func() error { return os.Rename(from, to) })
+}
+
+// Remove is os.Remove with the same patience as Rename.
+func Remove(path string) error {
+	return retryBusy(func() error { return os.Remove(path) })
+}
+
+// RemoveAll is os.RemoveAll with the same patience as Rename.
+func RemoveAll(path string) error {
+	return retryBusy(func() error { return os.RemoveAll(path) })
 }
 
 // SafeName reports whether name is a plain file name (no separators, no
-// traversal, no hidden-file tricks) built from a conservative alphabet.
+// traversal, no hidden-file tricks) built from a conservative alphabet, and
+// not one that Windows reads as a device or quietly renames.
 func SafeName(name string) bool {
 	if name == "" || len(name) > 200 || name == "." || name == ".." || strings.HasPrefix(name, ".") {
+		return false
+	}
+	// Windows drops a trailing dot, and opens "nul", "con.zim" or "com1.txt"
+	// as the device whatever folder they are asked for in.
+	if strings.HasSuffix(name, ".") || deviceName(name) {
 		return false
 	}
 	for _, r := range name {
@@ -93,4 +105,19 @@ func Within(base, name string) (string, error) {
 		return "", errors.New("path escapes its directory")
 	}
 	return p, nil
+}
+
+// deviceName reports whether Windows would take name for a device: one of its
+// reserved words, alone or before the first dot.
+func deviceName(name string) bool {
+	stem, _, _ := strings.Cut(name, ".")
+	stem = strings.ToLower(stem)
+	switch stem {
+	case "con", "prn", "aux", "nul", "conin$", "conout$":
+		return true
+	}
+	if len(stem) == 4 && (strings.HasPrefix(stem, "com") || strings.HasPrefix(stem, "lpt")) {
+		return stem[3] >= '0' && stem[3] <= '9'
+	}
+	return false
 }

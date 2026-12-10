@@ -6,7 +6,9 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -48,6 +50,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"aiAvailable":     aiVersion != "",
 		"aiVersion":       aiVersion,
 		"latestVersion":   s.latestVersion(),
+		// The system the node runs on, so the pages can show the commands
+		// that work there ("linux", "darwin" or "windows").
+		"hostOS": runtime.GOOS,
 	}
 	if signedIn {
 		resp["csrf"] = sess.CSRF
@@ -219,7 +224,7 @@ func (s *Server) handleMapFile(w http.ResponseWriter, r *http.Request) {
 	}
 	defer f.Close()
 	st, err := f.Stat()
-	if err != nil || st.IsDir() {
+	if err != nil || !st.Mode().IsRegular() {
 		http.NotFound(w, r)
 		return
 	}
@@ -230,8 +235,11 @@ func (s *Server) handleMapFile(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleMapAsset(w http.ResponseWriter, r *http.Request) {
 	rel := r.PathValue("path")
-	clean := filepath.Clean("/" + rel)
-	if clean != "/"+rel || strings.Contains(rel, "\\") {
+	// The address is checked as an address, with "/" between its parts,
+	// whatever the system's own separator is. A "\" or a ":" has no place in
+	// one, and on Windows would name another folder, drive or stream.
+	clean := path.Clean("/" + rel)
+	if clean != "/"+rel || strings.ContainsAny(rel, `\:`) {
 		http.NotFound(w, r)
 		return
 	}
@@ -241,7 +249,7 @@ func (s *Server) handleMapAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st, err := os.Stat(p)
-	if err != nil || st.IsDir() {
+	if err != nil || !st.Mode().IsRegular() {
 		// Missing glyph ranges are normal; answer with an empty tile.
 		if strings.HasSuffix(p, ".pbf") {
 			w.Header().Set("Content-Type", "application/x-protobuf")

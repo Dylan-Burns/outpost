@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Dylan-Burns/outpost/node/internal/fsutil"
 )
 
 // cacheVersion changes when the chunking or extraction changes, so old
@@ -148,7 +150,7 @@ func writeCache(p string, chunks []Chunk) error {
 		os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, p)
+	return fsutil.Rename(tmp, p)
 }
 
 func nonNil(c []Chunk) []Chunk {

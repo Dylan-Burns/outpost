@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Dylan-Burns/outpost/node/internal/fsutil"
 )
 
 // Extract cuts a region (geometry file, or the whole world when geometry is
@@ -175,12 +177,14 @@ func InstallAssets(tarGz, dest string) error {
 	}
 	old := dest + ".old"
 	os.RemoveAll(old)
+	// A font being read at this moment holds its folder in place on Windows;
+	// fsutil.Rename waits for it.
 	if _, err := os.Stat(dest); err == nil {
-		if err := os.Rename(dest, old); err != nil {
+		if err := fsutil.Rename(dest, old); err != nil {
 			return err
 		}
 	}
-	if err := os.Rename(staging, dest); err != nil {
+	if err := fsutil.Rename(staging, dest); err != nil {
 		os.Rename(old, dest)
 		return err
 	}

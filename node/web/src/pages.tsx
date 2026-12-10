@@ -3,15 +3,11 @@ import { api, streamChat, type Apps, type CatalogResponse, type Selection, type 
 import { JobSummary } from "./downloads";
 import { bytes, count, duration, libraryBase, newer } from "./format";
 import { CopyLine } from "./copyline";
+import { hostLines } from "./host";
 import { usePoll } from "./poll";
 import { Icon } from "./icons";
 import { CollectionsEditor, ModelsEditor, RegionsEditor, StorageBar, WikipediaEditor, plan, AppsEditor } from "./selection";
 import { navigate, Link } from "./router";
-
-// The installer does it all: run again it updates, with a flag it removes.
-const UPDATE = "curl -fsSL https://projectoutpost.org/install.sh | sudo bash";
-const REMOVE_ALL = `${UPDATE} -s -- --uninstall --purge`;
-const REMOVE_PROGRAM = `${UPDATE} -s -- --uninstall`;
 
 type Book = { id: string; title: string; description: string; path: string; size: number; date: string; category: string; notice?: string };
 
@@ -434,6 +430,7 @@ export function Content({ status, refresh }: { status: Status; refresh: () => vo
 
 export function Settings({ status, refresh }: { status: Status; refresh: () => void }) {
   const [sys, err, reload] = usePoll<any>("/api/system", 0);
+  const lines = hostLines();
   const [s, setS] = useState({ nodeName: status.nodeName, publicAccess: status.publicAccess, assistantPublic: status.assistantPublic, checkForUpdates: true });
   const [msg, setMsg] = useState("");
   const [pw, setPw] = useState({ current: "", next: "" });
@@ -511,9 +508,9 @@ export function Settings({ status, refresh }: { status: Status; refresh: () => v
             <tr><td>AI program</td><td>{status.aiAvailable ? `Ollama ${status.aiVersion}` : "not installed"}</td></tr>
           </tbody></table>
           <p class={`small ${update ? "alert ok" : "muted"}`} style={{ marginTop: "0.8rem" }}>
-            {update ? `Version ${status.latestVersion} is out. ` : ""}To update, paste this line into Terminal on the Outpost computer. It keeps everything you downloaded and all your settings.
+            {update ? `Version ${status.latestVersion} is out. ` : ""}To update, paste this line into {lines.adminWindow} on the Outpost computer. It keeps everything you downloaded and all your settings.
           </p>
-          <CopyLine text={UPDATE} />
+          <CopyLine text={lines.update} />
           <div class="row" style={{ marginTop: "0.8rem" }}><button class="btn small" onClick={refreshCatalog}>Look for new titles now</button><span class="small muted">{catMsg}</span></div>
         </section>
         <section class="card">
@@ -533,16 +530,16 @@ export function Settings({ status, refresh }: { status: Status; refresh: () => v
         <section class="card whole-row">
           <h2>Remove Outpost</h2>
           <p class="small">
-            <strong>Remove everything.</strong> Paste this line into Terminal on the Outpost computer. It takes away the program, everything you
+            <strong>Remove everything.</strong> Paste this line into {lines.adminWindow} on the Outpost computer. It takes away the program, everything you
             downloaded{sys ? <> (kept in <span class="mono">{sys.disk.path}</span>)</> : ""}, your password and your settings. It asks once before it
             deletes. Installing again afterwards starts from the beginning, with a new setup code.
           </p>
-          <CopyLine text={REMOVE_ALL} />
+          <CopyLine text={lines.removeAll} />
           <p class="small" style={{ marginTop: "1.1rem" }}>
             <strong>Remove the program, keep the downloads.</strong> The library, the maps and your settings stay on the drive. Installing again
             picks them up, with the same password.
           </p>
-          <CopyLine text={REMOVE_PROGRAM} />
+          <CopyLine text={lines.removeProgram} />
           <p class="small muted" style={{ marginTop: "0.8rem", marginBottom: 0 }}>
             Ollama, the separate program behind the AI assistant, is not removed by either line.
           </p>

@@ -3,6 +3,7 @@ import { lazy, Suspense } from "preact/compat";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import "./styles.css";
 import { api, setCSRF, type Status } from "./api";
+import { setHostOS } from "./host";
 import { Logo } from "./icons";
 import { Downloads } from "./downloads";
 import { Assistant, Content, Home, Library, Search, Settings } from "./pages";
@@ -19,6 +20,7 @@ function App() {
     api.get<Status>("/api/status").then(
       (s) => {
         setCSRF(s.csrf);
+        setHostOS(s.hostOS);
         setStatus(s);
         setErr("");
         document.title = s.nodeName ? `${s.nodeName} · Outpost` : "Outpost";

@@ -667,7 +667,8 @@ func (m *Manager) installZim(ctx context.Context, job state.Job, it *catalog.Ite
 		return err
 	}
 	m.phase(job.ID, "installing")
-	if err := os.Rename(part, dest); err != nil {
+	m.untrash(it.File)
+	if err := fsutil.Rename(part, dest); err != nil {
 		return err
 	}
 	fsutil.SyncDir(m.Paths.Zim)
@@ -676,12 +677,102 @@ func (m *Manager) installZim(ctx context.Context, job state.Job, it *catalog.Ite
 		return err
 	}
 	if hadPrev && prev.File != it.File {
-		if old, err := fsutil.Within(m.Paths.Zim, prev.File); err == nil {
-			os.Remove(old)
+		if busy, _ := m.deleteZim(prev.File); busy {
+			m.Store.Update(func(s *state.State) error {
+				trash(s, prev.File)
+				return nil
+			})
 		}
 	}
 	m.RebuildLibrary()
 	return nil
+}
+
+// deleteZim deletes an archive that is no longer wanted. busy means it could
+// not be deleted because something still has it open, which only Windows
+// minds: kiwix-serve keeps every archive in the library open. The caller
+// then writes the name down in the state's trash, and the archive is deleted
+// after the library has been rewritten without it.
+func (m *Manager) deleteZim(name string) (busy bool, err error) {
+	p, err := fsutil.Within(m.Paths.Zim, name)
+	if err != nil {
+		return false, nil
+	}
+	err = os.Remove(p)
+	if err == nil || os.IsNotExist(err) {
+		return false, nil
+	}
+	if fsutil.IsBusy(err) {
+		return true, nil
+	}
+	return false, err
+}
+
+func trash(s *state.State, name string) {
+	for _, n := range s.Trash {
+		if n == name {
+			return
+		}
+	}
+	s.Trash = append(s.Trash, name)
+}
+
+// untrash takes a name off the trash: an archive of that name is about to be
+// installed again, and must not be deleted as the old one.
+func (m *Manager) untrash(name string) {
+	var listed bool
+	m.Store.View(func(s *state.State) {
+		for _, n := range s.Trash {
+			listed = listed || n == name
+		}
+	})
+	if !listed {
+		return
+	}
+	m.Store.Update(func(s *state.State) error {
+		keep := s.Trash[:0]
+		for _, n := range s.Trash {
+			if n != name {
+				keep = append(keep, n)
+			}
+		}
+		s.Trash = keep
+		return nil
+	})
+}
+
+// emptyTrash deletes the archives in the trash that have been let go of, and
+// reports how many are still held.
+func (m *Manager) emptyTrash() (left int) {
+	var any bool
+	m.Store.View(func(s *state.State) { any = len(s.Trash) > 0 })
+	if !any {
+		return 0
+	}
+	// The files are deleted with the state locked, so that an install of the
+	// same name cannot land between the check and the delete.
+	m.Store.Update(func(s *state.State) error {
+		installed := map[string]bool{}
+		for _, in := range s.Installed {
+			if in.Kind == catalog.KindZim {
+				installed[in.File] = true
+			}
+		}
+		keep := s.Trash[:0]
+		for _, name := range s.Trash {
+			p, err := fsutil.Within(m.Paths.Zim, name)
+			if err != nil || installed[name] {
+				continue
+			}
+			if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+				keep = append(keep, name)
+			}
+		}
+		s.Trash = keep
+		left = len(keep)
+		return nil
+	})
+	return left
 }
 
 func (m *Manager) installAssets(ctx context.Context, job state.Job, it *catalog.Item) error {
@@ -761,7 +852,7 @@ func (m *Manager) installMap(ctx context.Context, job state.Job, it *catalog.Ite
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, dest); err != nil {
+	if err := fsutil.Rename(tmp, dest); err != nil {
 		return err
 	}
 	fsutil.SyncDir(m.Paths.Maps)
@@ -794,22 +885,25 @@ func (m *Manager) remove(ctx context.Context, job state.Job) error {
 		return nil
 	}
 	m.phase(job.ID, "removing")
+	held := "" // an archive the library still has open, to delete afterwards
 	switch in.Kind {
 	case catalog.KindZim:
-		if p, err := fsutil.Within(m.Paths.Zim, in.File); err == nil {
-			if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
-				return err
-			}
+		busy, err := m.deleteZim(in.File)
+		if err != nil {
+			return err
+		}
+		if busy {
+			held = in.File
 		}
 		defer m.RebuildLibrary()
 	case catalog.KindMapRegion, catalog.KindMapWorld:
 		if p, err := fsutil.Within(m.Paths.Maps, in.File); err == nil {
-			if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			if err := fsutil.Remove(p); err != nil && !os.IsNotExist(err) {
 				return err
 			}
 		}
 	case catalog.KindMapAssets:
-		if err := os.RemoveAll(m.Paths.MapAssets); err != nil {
+		if err := fsutil.RemoveAll(m.Paths.MapAssets); err != nil {
 			return err
 		}
 	case catalog.KindModel:
@@ -822,38 +916,61 @@ func (m *Manager) remove(ctx context.Context, job state.Job) error {
 	}
 	return m.Store.Update(func(s *state.State) error {
 		delete(s.Installed, job.ItemID)
+		if held != "" {
+			trash(s, held)
+		}
 		return nil
 	})
 }
 
-// libraryLoop rewrites the kiwix library, at most every two seconds.
+// trashDelays is how long to wait before each new attempt at the trash.
+// kiwix-serve lets go of an archive a little after the library file changes;
+// whatever is still held after the last attempt waits for the next change to
+// the library or the next start.
+var trashDelays = []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second, time.Minute}
+
+// libraryLoop rewrites the kiwix library, at most every two seconds, and
+// then deletes the archives that were waiting for it to let go of them.
 func (m *Manager) libraryLoop(ctx context.Context) {
+	var again <-chan time.Time
+	tries := 0
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-again:
 		case <-m.kiwixCh:
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(2 * time.Second):
-		}
-		if m.Kiwix == nil || !m.Kiwix.Available() {
-			continue
-		}
-		var files []string
-		m.Store.View(func(s *state.State) {
-			for _, in := range s.Installed {
-				if in.Kind == catalog.KindZim {
-					files = append(files, in.File)
-				}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Second):
 			}
-		})
-		sort.Strings(files)
-		if err := m.Kiwix.Rebuild(ctx, files); err != nil {
-			m.logf("library: %v", err)
+			m.rebuildLibrary(ctx)
+			tries = 0
 		}
+		again = nil
+		if m.emptyTrash() > 0 && tries < len(trashDelays) {
+			again = time.After(trashDelays[tries])
+			tries++
+		}
+	}
+}
+
+func (m *Manager) rebuildLibrary(ctx context.Context) {
+	if m.Kiwix == nil || !m.Kiwix.Available() {
+		return
+	}
+	var files []string
+	m.Store.View(func(s *state.State) {
+		for _, in := range s.Installed {
+			if in.Kind == catalog.KindZim {
+				files = append(files, in.File)
+			}
+		}
+	})
+	sort.Strings(files)
+	if err := m.Kiwix.Rebuild(ctx, files); err != nil {
+		m.logf("library: %v", err)
 	}
 }
 

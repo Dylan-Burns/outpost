@@ -7,15 +7,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
-	"os/exec"
-	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/Dylan-Burns/outpost/node/internal/ai"
@@ -33,8 +30,13 @@ import (
 
 var version = "dev"
 
+// env is a setting: from the environment, else from where the installer
+// keeps the node's settings on this system, else the default.
 func env(key, def string) string {
 	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	if v := machineSetting(key); v != "" {
 		return v
 	}
 	return def
@@ -83,10 +85,13 @@ type paths struct {
 
 func commonFlags(fs *flag.FlagSet) *paths {
 	p := &paths{}
-	fs.StringVar(&p.data, "data", env("OUTPOST_DATA_DIR", "/var/lib/outpost"), "data directory (content and state)")
-	fs.StringVar(&p.bin, "bin", env("OUTPOST_BIN_DIR", "/opt/outpost/bin"), "directory holding kiwix-serve, kiwix-manage and pmtiles")
+	fs.StringVar(&p.data, "data", env("OUTPOST_DATA_DIR", defaultDataDir()), "data directory (content and state)")
+	fs.StringVar(&p.bin, "bin", env("OUTPOST_BIN_DIR", defaultBinDir()), "directory holding kiwix-serve, kiwix-manage and pmtiles")
 	return p
 }
+
+// tool is the path of one of the programs the node runs.
+func (p *paths) tool(name string) string { return filepath.Join(p.bin, name+exeSuffix) }
 
 func setupCodePath(data string) string { return filepath.Join(data, "setup-code") }
 
@@ -116,8 +121,15 @@ func serve(args []string) int {
 	ollama := fs.String("ollama", env("OUTPOST_OLLAMA_URL", "http://127.0.0.1:11434"), "Ollama API address")
 	site := fs.String("site", env("OUTPOST_SITE_URL", release.SiteURL), "Outpost website (catalog and releases)")
 	fs.Parse(args)
+	return runNode(p.data, func(ctx context.Context, logw io.Writer) int {
+		return node(ctx, logw, p, *listen, *libListen, *kiwixPort, *ollama, *site)
+	})
+}
 
-	logger := log.New(os.Stderr, "", log.LstdFlags)
+// node runs the node until ctx ends. Its log goes to logw: the terminal or
+// the system's journal, or on Windows the service's log file.
+func node(ctx context.Context, logw io.Writer, p *paths, listen, libListen string, kiwixPort int, ollama, site string) int {
+	logger := log.New(logw, "", log.LstdFlags)
 	dirs := map[string]string{
 		"zim": filepath.Join(p.data, "content", "zim"), "maps": filepath.Join(p.data, "content", "maps"),
 		"assets": filepath.Join(p.data, "content", "map-assets"), "downloads": filepath.Join(p.data, "downloads"),
@@ -146,8 +158,8 @@ func serve(args []string) int {
 		logger.Printf("release key: %v", err)
 		return 1
 	}
-	dl := jobs.NewDownloader("Outpost/" + version + " (+" + *site + ")")
-	catURL := strings.TrimRight(*site, "/") + "/catalog/v1/catalog.json"
+	dl := jobs.NewDownloader("Outpost/" + version + " (+" + site + ")")
+	catURL := strings.TrimRight(site, "/") + "/catalog/v1/catalog.json"
 	prov, err := catalog.NewProvider(key, catalog.Embedded, catalog.EmbeddedSig, dirs["catalog"], catURL, dl.FetchSmall)
 	if err != nil {
 		logger.Printf("%v", err)
@@ -161,22 +173,22 @@ func serve(args []string) int {
 		return 1
 	}
 	if code != "" {
-		logger.Printf("this node is not claimed yet; open the dashboard and enter the setup code (run: sudo " + cliPath + " setup-code)")
+		logger.Printf("this node is not claimed yet; open the dashboard and enter the setup code (run: %s)", adminCommand("setup-code"))
 	}
 
 	kw := &kiwix.Manager{
-		ServeBin: filepath.Join(p.bin, "kiwix-serve"), ManageBin: filepath.Join(p.bin, "kiwix-manage"),
-		ZimDir: dirs["zim"], Library: filepath.Join(dirs["kiwix"], "library.xml"), Port: *kiwixPort, Logger: logger,
+		ServeBin: p.tool("kiwix-serve"), ManageBin: p.tool("kiwix-manage"),
+		ZimDir: dirs["zim"], Library: filepath.Join(dirs["kiwix"], "library.xml"), Port: kiwixPort, Logger: logger,
 	}
-	aic := ai.New(*ollama)
+	aic := ai.New(ollama)
 	jm := &jobs.Manager{
 		Store: store, Catalog: prov.Current, DL: dl, Kiwix: kw, AI: aic, Logger: logger,
-		Paths: jobs.Paths{Zim: dirs["zim"], Maps: dirs["maps"], MapAssets: dirs["assets"], Downloads: dirs["downloads"], PMTiles: filepath.Join(p.bin, "pmtiles")},
+		Paths: jobs.Paths{Zim: dirs["zim"], Maps: dirs["maps"], MapAssets: dirs["assets"], Downloads: dirs["downloads"], PMTiles: p.tool("pmtiles")},
 	}
 	srv := &server.Server{
 		Version: version, Store: store, Catalog: prov, Jobs: jm, Kiwix: kw, AI: aic, Logger: logger,
-		DataDir: p.data, MapsDir: dirs["maps"], AssetsDir: dirs["assets"], LibraryPort: portOf(*libListen),
-		SiteURL: strings.TrimRight(*site, "/"),
+		DataDir: p.data, MapsDir: dirs["maps"], AssetsDir: dirs["assets"], LibraryPort: portOf(libListen),
+		SiteURL: strings.TrimRight(site, "/"),
 		SetupCode: func() string {
 			b, _ := os.ReadFile(setupCodePath(p.data))
 			return strings.TrimSpace(string(b))
@@ -184,14 +196,12 @@ func serve(args []string) int {
 		ClearSetupCode: func() { os.Remove(setupCodePath(p.data)) },
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	go kw.Run(ctx)
 	go jm.Run(ctx)
 	go srv.RunPDFIndex(ctx)
 	go catalogRefresher(ctx, store, prov, logger)
-	logger.Printf("Outpost %s: dashboard on %s, library on %s, data in %s", version, *listen, *libListen, p.data)
-	if err := srv.Serve(ctx, *listen, *libListen); err != nil {
+	logger.Printf("Outpost %s: dashboard on %s, library on %s, data in %s", version, listen, libListen, p.data)
+	if err := srv.Serve(ctx, listen, libListen); err != nil {
 		logger.Printf("server: %v", err)
 		return 1
 	}
@@ -245,67 +255,15 @@ func printSetupCode(args []string) int {
 	b, err := os.ReadFile(setupCodePath(p.data))
 	if errors.Is(err, os.ErrNotExist) {
 		fmt.Fprintln(os.Stderr, "This node has already been claimed (or has not started yet).")
-		fmt.Fprintln(os.Stderr, "To start over with a new administrator, run: sudo "+cliPath+" reset-admin")
+		fmt.Fprintln(os.Stderr, "To start over with a new administrator, run: "+adminCommand("reset-admin"))
 		return 1
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "cannot read the setup code: %v (try with sudo)\n", err)
+		fmt.Fprintf(os.Stderr, "cannot read the setup code: %v (%s)\n", err, elevateHint)
 		return 1
 	}
 	fmt.Println(strings.TrimSpace(string(b)))
 	return 0
-}
-
-// launchdLabel names the macOS job. It must match LABEL in install.sh.
-const launchdLabel = "org.outpost-offline.node"
-
-// cliPath is the command the installer puts in a folder only root can change
-// (CLI_DIR in install.sh). Messages name it in full: a short "outpost" is
-// looked up along the PATH, and on some machines the folders early in the
-// PATH can be written without a password.
-const cliPath = "/opt/outpost/cli/outpost"
-
-// systemService reports how to stop and start the installed service, when
-// this command runs as root on a machine where that service is running.
-// Both are nil otherwise: there is then nothing to pause.
-func systemService() (stop func() error, start func()) {
-	if os.Geteuid() != 0 {
-		return nil, nil
-	}
-	switch runtime.GOOS {
-	case "linux":
-		if exec.Command("systemctl", "is-active", "--quiet", "outpost").Run() != nil {
-			return nil, nil
-		}
-		stop = func() error {
-			if out, err := exec.Command("systemctl", "stop", "outpost").CombinedOutput(); err != nil {
-				return fmt.Errorf("%v %s", err, out)
-			}
-			return nil
-		}
-		return stop, func() { exec.Command("systemctl", "start", "outpost").Run() }
-	case "darwin":
-		target := "system/" + launchdLabel
-		loaded := func() bool { return exec.Command("launchctl", "print", target).Run() == nil }
-		if !loaded() {
-			return nil, nil
-		}
-		stop = func() error {
-			exec.Command("launchctl", "bootout", target).Run()
-			// launchd lets go of the job a moment after it is told to.
-			for i := 0; i < 40 && loaded(); i++ {
-				time.Sleep(250 * time.Millisecond)
-			}
-			if loaded() {
-				return errors.New("launchd did not stop the job")
-			}
-			return nil
-		}
-		return stop, func() {
-			exec.Command("launchctl", "bootstrap", "system", "/Library/LaunchDaemons/"+launchdLabel+".plist").Run()
-		}
-	}
-	return nil, nil
 }
 
 func resetAdmin(args []string) int {
@@ -322,7 +280,7 @@ func resetAdmin(args []string) int {
 	statePath := filepath.Join(p.data, "state.json")
 	st, err := state.Open(statePath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "cannot open %s: %v\n", statePath, err)
+		fmt.Fprintf(os.Stderr, "cannot open %s: %v (%s)\n", statePath, err, elevateHint)
 		return 1
 	}
 	if err := st.Update(func(s *state.State) error {
@@ -339,13 +297,7 @@ func resetAdmin(args []string) int {
 		fmt.Fprintf(os.Stderr, "cannot write the setup code: %v\n", err)
 		return 1
 	}
-	// Keep files owned by the service account.
-	if info, err := os.Stat(p.data); err == nil {
-		if sys, ok := info.Sys().(*syscall.Stat_t); ok && os.Geteuid() == 0 {
-			os.Chown(statePath, int(sys.Uid), int(sys.Gid))
-			os.Chown(setupCodePath(p.data), int(sys.Uid), int(sys.Gid))
-		}
-	}
+	keepOwner(p.data, statePath, setupCodePath(p.data))
 	if start != nil {
 		start()
 	}

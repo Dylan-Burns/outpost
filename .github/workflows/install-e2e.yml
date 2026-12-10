@@ -3,6 +3,10 @@ name: install-e2e
 # staged in site/public, then uses, updates, restarts, resets and removes the
 # node (tests/e2e/install-check.sh). Started by hand before a release goes
 # live: Mac runners are costly, so this does not run on every push.
+#
+# On Windows the same is done by tests/e2e/install-check.ps1, which builds
+# the release it installs from the checkout, so it can be run on any branch
+# before a release is staged at all.
 on:
   workflow_dispatch:
     inputs:
@@ -10,11 +14,12 @@ on:
         description: Which machines to test
         type: choice
         default: all
-        options: [all, linux, mac, mac-intel]
+        options: [all, linux, mac, mac-intel, windows]
 permissions:
   contents: read
 jobs:
   install:
+    if: inputs.systems != 'windows'
     strategy:
       fail-fast: false
       # One machine at a time: every install downloads kiwix-tools from
@@ -30,3 +35,18 @@ jobs:
         with: { node-version: 22 }
       - run: uname -a && (sw_vers 2>/dev/null || head -3 /etc/os-release)
       - run: tests/e2e/install-check.sh
+  install-windows:
+    # After the others, not beside them, for the same reason they take turns.
+    needs: install
+    if: always() && (inputs.systems == 'all' || inputs.systems == 'windows')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with: { go-version-file: node/go.mod }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - name: Install, use, update, restart, reset and remove on Windows
+        shell: powershell
+        run: .\tests\e2e\install-check.ps1

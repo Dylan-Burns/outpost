@@ -3,14 +3,16 @@
 // The installer only talks HTTPS, which is why this is not plain HTTP.
 //
 //   node serve-site.mjs <dir> <port> <key.pem> <cert.pem>
+//   node serve-site.mjs <dir> <port> <cert.pfx> <passphrase>     (as Windows exports a certificate)
 import https from "node:https";
 import { createReadStream, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 const [dir, port, key, cert] = process.argv.slice(2);
 const root = path.resolve(dir);
+const identity = key.toLowerCase().endsWith(".pfx") ? { pfx: readFileSync(key), passphrase: cert } : { key: readFileSync(key), cert: readFileSync(cert) };
 https
-  .createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
+  .createServer(identity, (req, res) => {
     const file = path.normalize(path.join(root, decodeURIComponent(new URL(req.url, "https://localhost").pathname)));
     let info = null;
     if (file.startsWith(root + path.sep)) {

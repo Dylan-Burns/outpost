@@ -16,6 +16,8 @@ export type Status = {
   aiAvailable: boolean;
   aiVersion: string;
   latestVersion: string;
+  /** The system the node runs on: "linux", "darwin" or "windows". */
+  hostOS?: string;
   csrf?: string;
 };
 

@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, setCSRF, type Apps, type CatalogResponse, type Selection, type Status } from "./api";
 import { bytes } from "./format";
+import { hostLines } from "./host";
 import { Logo } from "./icons";
 import { AppsEditor, CollectionsEditor, ModelsEditor, RegionsEditor, StorageBar, WikipediaEditor, defaultSelection, plan } from "./selection";
-
-const CLI = "sudo /opt/outpost/cli/outpost";
 
 /** The installer opens this page with the setup code after the "#", so the
  *  person who just ran it does not have to copy twelve characters across.
@@ -53,7 +52,7 @@ export function Claim({ onDone }: { onDone: () => void }) {
               "Filled in for you by the installer."
             ) : (
               <>
-                The installer showed it when it finished. To see it again, run <code>{CLI} setup-code</code> on the computer where Outpost is installed.
+                The installer showed it when it finished. To see it again, run <code>{hostLines().cli} setup-code</code> in {hostLines().adminWindow} on the computer where Outpost is installed.
               </>
             )}
           </div>
@@ -108,7 +107,7 @@ export function Login({ onDone, title }: { onDone: () => void; title?: string })
           {busy ? <span class="spinner" /> : "Sign in"}
         </button>
         <p class="hint" style={{ marginTop: "1rem" }}>
-          Forgot it? On the computer where Outpost is installed, run <code>{CLI} reset-admin</code>. Everything you downloaded stays.
+          Forgot it? On the computer where Outpost is installed, run <code>{hostLines().cli} reset-admin</code> in {hostLines().adminWindow}. Everything you downloaded stays.
         </p>
       </form>
     </div>

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { releaseKeyFingerprint } from "@/lib/catalog";
+import { releaseKeyFingerprint, windowsReady } from "@/lib/catalog";
 import { REPO } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -22,6 +22,8 @@ sudo launchctl kickstart -k system/org.outpost-offline.node
 tail -f /var/log/outpost.log                # follow the logs`;
 
 export default function Docs() {
+  // Whether the release this site is deployed with can be installed on Windows.
+  const windows = windowsReady();
   return (
     <>
       <div className="page-head">
@@ -74,8 +76,17 @@ export default function Docs() {
               <dd>Nothing. You bring the computer; Outpost and the content are free.</dd>
               <dt>Which computers can run it?</dt>
               <dd>
-                Macs from about 2017 on (macOS 13 or later, Intel or Apple Silicon), and PCs or Raspberry Pis running 64-bit Linux. It cannot be
-                installed on Windows yet; the <Link href="/install#windows">install guide</Link> explains the options for a Windows PC.
+                Macs from about 2017 on (macOS 13 or later, Intel or Apple Silicon), and PCs or Raspberry Pis running 64-bit Linux.{" "}
+                {windows ? (
+                  <>
+                    Windows PCs and laptops too, on Windows 10 or 11; the <Link href="/install#windows">install guide</Link> has the steps.
+                  </>
+                ) : (
+                  <>
+                    It cannot be installed on Windows yet; the <Link href="/install#windows">install guide</Link> explains the options for a
+                    Windows PC.
+                  </>
+                )}
               </dd>
               <dt>Which devices can read it?</dt>
               <dd>
@@ -205,6 +216,13 @@ export default function Docs() {
                 Outpost never runs as an administrator. On Linux it has its own account under systemd, with a read-only system, no new
                 privileges, no capabilities and write access only to its content folder. On a Mac it has its own hidden account under launchd,
                 which owns its content folder and its log and nothing else; macOS offers no equivalent of the further systemd restrictions.
+                {windows && (
+                  <>
+                    {" "}
+                    On Windows it is a service under the built-in LocalService account; its content folder is closed to every account but
+                    that one and the administrators, and the program folder can only be changed by an administrator.
+                  </>
+                )}
               </dd>
               <dt>The command you run as an administrator</dt>
               <dd>

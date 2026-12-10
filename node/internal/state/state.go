@@ -91,6 +91,10 @@ type State struct {
 	Installed       map[string]Installed `json:"installed"`
 	Jobs            []Job                `json:"jobs"`
 	CatalogSequence int64                `json:"catalogSequence"`
+	// Trash names archives that were removed while the library still had
+	// them open. Windows will not delete an open file, so they are deleted
+	// once it has let go (see jobs.Manager).
+	Trash []string `json:"trash,omitempty"`
 }
 
 func defaults() *State {

@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import { copyText } from "./format";
 
-/** A line to paste into Terminal, with a button that copies it. */
+/** A line to paste into Terminal or PowerShell, with a button that copies it. */
 export function CopyLine({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (

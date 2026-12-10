@@ -15,3 +15,12 @@ export const INSTALL = `curl -fsSL https://${DOMAIN}/install.sh | sudo bash`;
 
 /** Ollama's own one-line installer, for the optional AI assistant. It works on a Mac and on Linux. */
 export const GET_AI = "curl -fsSL https://ollama.com/install.sh | sh";
+
+/** The same two lines for Windows, pasted into PowerShell. */
+export const INSTALL_WINDOWS = `irm https://${DOMAIN}/install.ps1 | iex`;
+export const GET_AI_WINDOWS = "irm https://ollama.com/install.ps1 | iex";
+
+/** The Windows installer with options: fetched, then run as a block that takes them. */
+export function installWindowsWith(options: string): string {
+  return `& ([scriptblock]::Create((irm https://${DOMAIN}/install.ps1))) ${options}`;
+}
