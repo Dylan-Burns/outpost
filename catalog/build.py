@@ -328,6 +328,22 @@ def models_only(out_dir, key):
     publish(cat, out_dir, key)
 
 
+def map_build_only(out_dir, key):
+    """Move only to the newest map build, leave every item exactly as
+    published, and sign again with a higher sequence number. Protomaps keeps
+    a daily build for a while and then deletes it; once the build the catalog
+    names is gone, no map can be downloaded until this is run. The archives
+    are not touched, so the content index still matches."""
+    cat = json.loads((out_dir / "catalog.json").read_text())
+    builds = json.loads(fetch("https://build-metadata.protomaps.dev/builds.json"))
+    build = "https://build.protomaps.com/" + builds[-1]["key"]
+    print(f"map build: {cat.get('mapBuild')} before, {build} now", file=sys.stderr)
+    cat["mapBuild"] = build
+    cat["sequence"] = max(int(time.time()), cat["sequence"] + 1)
+    cat["generated"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    publish(cat, out_dir, key)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pmtiles")
@@ -336,6 +352,7 @@ def main():
     ap.add_argument("--skip-maps", action="store_true", help="reuse region sizes from the previous catalog")
     ap.add_argument("--rehost", action="store_true", help="only move the site's own files to SITE_URL and sign again")
     ap.add_argument("--models", action="store_true", help="only update the AI models from source.json and sign again")
+    ap.add_argument("--map-build", action="store_true", help="only move to the newest map build and sign again")
     args = ap.parse_args()
     out_dir = ROOT / "site" / "public" / "catalog" / "v1"
     if args.rehost:
@@ -343,6 +360,9 @@ def main():
         return
     if args.models:
         models_only(out_dir, args.key)
+        return
+    if args.map_build:
+        map_build_only(out_dir, args.key)
         return
     if not args.pmtiles:
         ap.error("--pmtiles is required")

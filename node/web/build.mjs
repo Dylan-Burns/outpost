@@ -1,8 +1,11 @@
 import * as esbuild from "esbuild";
 import { mkdir, rm, writeFile, readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
 
-const out = new URL("../internal/server/ui/dist/", import.meta.url).pathname;
+// As a path of this system: on Windows the address of a file is not one
+// ("/D:/..."), and its folders are parted by "\", which works with "/" too.
+const out = fileURLToPath(new URL("../internal/server/ui/dist/", import.meta.url)).replace(/\\/g, "/");
 await rm(out, { recursive: true, force: true });
 await mkdir(out + "assets", { recursive: true });
 
