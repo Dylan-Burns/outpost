@@ -140,6 +140,9 @@ $keyLine = [regex]'(?m)^\$ReleaseKey = ''[^'']*'''
 if ($keyLine.Matches($source).Count -ne 1) { Fail 'install.ps1 does not hold exactly one release key line' }
 $Installer = Join-Path $Work 'install.ps1'
 [System.IO.File]::WriteAllText($Installer, $keyLine.Replace($source, [System.Text.RegularExpressions.MatchEvaluator] { param($m) "`$ReleaseKey = '$pub'" }), $ascii)
+# The same installer is served by the staged site, for the steps below that
+# fetch it the way a person does.
+[System.IO.File]::Copy($Installer, (Join-Path $Stage 'install.ps1'))
 Ok 'release built, signed and staged'
 
 Step 'Serve the staged site over HTTPS on this machine'
@@ -160,13 +163,13 @@ if ((Exec (Join-Path $env:SystemRoot 'System32\curl.exe') "-fsS -o NUL https://l
 # it printed. Each install fetches kiwix-tools from download.kiwix.org, which
 # answers 429 ("too many requests") to callers that come too fast, CI machines
 # above all: wait and try again.
-function Install-Outpost([string[]]$More) {
+function Install-Outpost([string[]]$More, [string]$Shell = 'powershell.exe') {
   $env:OUTPOST_SITE = "https://localhost:$SitePort"
   for ($try = 1; $try -le 4; $try++) {
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Installer, '-Yes') + $More
     $old = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    $out = (& powershell.exe @a 2>&1 | Out-String)
+    $out = (& $Shell @a 2>&1 | Out-String)
     $code = $LASTEXITCODE
     $ErrorActionPreference = $old
     if ($code -eq 0) { return $out }
@@ -177,6 +180,26 @@ function Install-Outpost([string[]]$More) {
     }
     Write-Host $out
     Fail "the installer failed (options: $More)"
+  }
+}
+
+# Paste-Line runs a line the way a person does who pastes it into Windows
+# PowerShell, and returns what it printed. Pasted, the installer cannot say
+# how it ended, so the caller looks at what it printed and what it left.
+# The line may hold single quotes but no double ones.
+function Paste-Line([string]$Line) {
+  $env:OUTPOST_SITE = "https://localhost:$SitePort"
+  for ($try = 1; $try -le 4; $try++) {
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $out = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $Line 2>&1 | Out-String)
+    $ErrorActionPreference = $old
+    if ($try -lt 4 -and $out -match 'error: 429') {
+      Write-Host "note: download.kiwix.org asked us to slow down; waiting $($try * 90) seconds"
+      Start-Sleep -Seconds ($try * 90)
+      continue
+    }
+    return $out
   }
 }
 
@@ -314,8 +337,9 @@ if (-not (Test-Path -LiteralPath (Join-Path $Data 'state.json'))) { Fail 'uninst
 if (-not (Test-Path -LiteralPath $mapFile.FullName)) { Fail 'uninstall deleted a map without -Purge' }
 Ok 'program removed, content kept'
 
-Step 'Install again over the kept content'
-$null = Install-Outpost @()
+Step 'Install again over the kept content, from PowerShell 7 this time'
+$seven = Get-Command pwsh.exe -ErrorAction SilentlyContinue
+if ($seven) { $null = Install-Outpost @() $seven.Source } else { Write-Host 'note: PowerShell 7 is not on this machine; Windows PowerShell was used'; $null = Install-Outpost @() }
 if (-not (Wait-Up)) { Fail 'the node did not start after reinstall' }
 if (-not (Test-Path -LiteralPath $mapFile.FullName)) { Fail 'the kept content did not survive the reinstall' }
 if (-not (Wait-For "$Dash/maps/files/$($mapFile.Name)" 30)) { Fail 'the kept map is not served after reinstall' }
@@ -330,8 +354,9 @@ if (Get-Service -Name $Service -ErrorAction SilentlyContinue) { Fail 'the servic
 if ($purge -notmatch 'Outpost is gone from this computer') { Fail 'the installer did not say Outpost was gone' }
 Ok 'nothing left behind'
 
-Step 'Install again after removing everything: it starts from the beginning'
-$fresh = Install-Outpost @()
+Step 'Install again after removing everything, with the line people paste: it starts from the beginning'
+$fresh = Paste-Line "irm https://localhost:$SitePort/install.ps1 | iex"
+if ($fresh -notmatch [regex]::Escape("Outpost $Version is running")) { Write-Host $fresh; Fail 'the pasted line did not install Outpost' }
 if (-not (Wait-Up)) { Fail 'the node did not start after the fresh install' }
 $status = Get-Status
 if ($status.claimed) { Fail 'a fresh install already has an owner' }
@@ -358,10 +383,38 @@ if ($refusedCode -eq 0 -or $refused -notmatch 'already has files in it') { Write
 if ((Get-Acl -LiteralPath $theirs).Sddl -ne $before) { Fail 'the installer changed the permissions of a folder it refused' }
 if (Service-Running) { Fail 'the node was started although the installer refused the folder' }
 $null = Install-Outpost @('-Uninstall', '-Purge')
-if ((Test-Path -LiteralPath $Data) -or (Test-Path -LiteralPath $Prefix)) { Fail 'the last clean-up left files behind' }
+if ((Test-Path -LiteralPath $Data) -or (Test-Path -LiteralPath $Prefix)) { Fail 'the clean-up left files behind' }
 if (-not (Test-Path -LiteralPath (Join-Path $theirs 'letter.txt'))) { Fail 'the clean-up deleted files that were never Outpost''s' }
 Ok 'refused, untouched'
 
+Step 'Install with options, as pasted: another folder (with a space in its name), other ports, no firewall rule'
+$custom = Join-Path (Split-Path -Qualifier $Root) '\Outpost Data'
+if (Test-Path -LiteralPath $custom) { Fail "$custom is already there" }
+$fetched = "& ([scriptblock]::Create((irm https://localhost:$SitePort/install.ps1)))"
+$opt = Paste-Line "$fetched -DataDir '$custom' -Port 9080 -LibraryPort 9081 -NoFirewall -Yes"
+if ($opt -notmatch [regex]::Escape("Outpost $Version is running")) { Write-Host $opt; Fail 'the installer did not run with options' }
+if ($opt -notmatch 'http://localhost:9080') { Write-Host $opt; Fail 'the installer did not report the chosen port' }
+$Dash = 'http://127.0.0.1:9080'
+if (-not (Wait-Up)) { Fail 'the node does not answer on the chosen port' }
+if (-not (Test-Path -LiteralPath (Join-Path $custom 'state.json'))) { Fail 'the node did not use the chosen folder' }
+if (Test-Path -LiteralPath $Data) { Fail 'the default content folder was made although another was chosen' }
+if (Get-NetFirewallRule -Name $FirewallRule -ErrorAction SilentlyContinue) { Fail 'a firewall rule was added although -NoFirewall was given' }
+if (-not (Get-Acl -LiteralPath $custom).AreAccessRulesProtected) { Fail 'the chosen folder was not made private' }
+$allowed = @(Who-Can $custom | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique)
+if ((Compare-Object $allowed @('S-1-5-18', $LocalService, 'S-1-5-32-544'))) { Fail "the chosen folder lets in: $($allowed -join ', ')" }
+$customCode = ([string](& $Exe setup-code)).Trim()
+if ($customCode -notmatch '^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$') { Fail 'outpost setup-code did not find the chosen folder' }
+# Run again with no options: it keeps the folder and the ports it was given.
+$again = Paste-Line "irm https://localhost:$SitePort/install.ps1 | iex"
+if ($again -notmatch 'http://localhost:9080' -or $again -notmatch [regex]::Escape($custom)) { Write-Host $again; Fail 'an update forgot the chosen folder or port' }
+if (-not (Wait-Up)) { Fail 'the node did not come back on the chosen port after an update' }
+Ok 'chosen folder and ports used, kept across an update'
+$gone = Paste-Line "$fetched -Uninstall -Purge -Yes"
+if ($gone -notmatch 'Outpost is gone from this computer') { Write-Host $gone; Fail 'the pasted removal line did not remove Outpost' }
+if ((Test-Path -LiteralPath $custom) -or (Test-Path -LiteralPath $Prefix) -or (Test-Path -LiteralPath $RegKey)) { Fail 'the last clean-up left files or settings behind' }
+if (Get-Service -Name $Service -ErrorAction SilentlyContinue) { Fail 'the service is still registered after the last clean-up' }
+Ok 'removed with the pasted line; nothing left behind'
+
 Cleanup
 Write-Host ''
-Write-Host "PASS: install, use, update, restart, remove, reset, uninstall, start again on Windows $([Environment]::OSVersion.Version) $env:PROCESSOR_ARCHITECTURE"
+Write-Host "PASS: install, use, update, restart, remove, reset, uninstall, start again, pasted lines and options on Windows $([Environment]::OSVersion.Version) $env:PROCESSOR_ARCHITECTURE"
