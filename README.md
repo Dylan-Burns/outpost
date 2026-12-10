@@ -29,6 +29,8 @@ from Safari and then opens like an app; iOS cannot host a node.
 | `node/` | The node: one Go program (`outpost serve`) with the dashboard API, job queue, downloader, Kiwix/maps/Ollama integration |
 | `node/web/` | The dashboard (Preact + TypeScript, bundled with esbuild into `node/internal/server/ui/dist` and embedded) |
 | `catalog/` | `source.json` (the curated selection) and `build.py`, which resolves it into the signed catalog |
+| `app/` | The app for iPhone, iPad and Mac (GPL-3.0-or-later): the node built in, with Kiwix, the map cutter and llama.cpp inside the app |
+| `node/mobile/` | The node as a library for the app (its own Go module, built with `gomobile`) |
 | `install/install.sh` | The installer for macOS and Linux (also published at `/install.sh`) |
 | `install/install.ps1` | The installer for Windows, in PowerShell 5.1 (also published at `/install.ps1`) |
 | `site/` | The website (Next.js), which also hosts the catalog, region outlines, map assets and releases |
