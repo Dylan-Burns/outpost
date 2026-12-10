@@ -14,8 +14,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -33,6 +31,9 @@ type Manager struct {
 	Library   string // library XML path
 	Port      int    // loopback port kiwix-serve listens on
 	Logger    *log.Logger
+	// Engine serves the library. Nil means the kiwix-serve and kiwix-manage
+	// programs at ServeBin and ManageBin.
+	Engine Engine
 
 	mu      sync.Mutex
 	running bool
@@ -43,8 +44,12 @@ type Manager struct {
 // Base returns the loopback URL of kiwix-serve.
 func (m *Manager) Base() string { return "http://127.0.0.1:" + strconv.Itoa(m.Port) }
 
-// Available reports whether the kiwix binaries are present.
+// Available reports whether there is an engine to serve the library: one
+// that was supplied, or the kiwix programs on disk.
 func (m *Manager) Available() bool {
+	if m.Engine != nil {
+		return true
+	}
 	for _, p := range []string{m.ServeBin, m.ManageBin} {
 		if st, err := os.Stat(p); err != nil || st.IsDir() {
 			return false
@@ -67,43 +72,27 @@ func (m *Manager) Books() int {
 	return m.books
 }
 
-// Rebuild writes a fresh library file listing exactly the given ZIM files
-// (base names inside ZimDir). kiwix-serve watches the file and reloads it.
-// Files kiwix-manage cannot read are reported but do not stop the others.
+// Rebuild makes the library exactly the given ZIM files (base names inside
+// ZimDir). Files the engine cannot read are reported but do not stop the
+// others.
 func (m *Manager) Rebuild(ctx context.Context, files []string) error {
 	if !m.Available() {
 		return errors.New("kiwix-tools are not installed")
 	}
-	dir := filepath.Dir(m.Library)
-	tmp := filepath.Join(dir, ".library.next.xml")
-	os.Remove(tmp)
-	if err := os.WriteFile(tmp, []byte("<library version=\"20110515\"></library>\n"), 0o644); err != nil {
-		return err
-	}
-	var failed []string
-	count := 0
+	var paths, failed []string
 	for _, f := range files {
 		p, err := fsutil.Within(m.ZimDir, f)
 		if err != nil {
 			failed = append(failed, f)
 			continue
 		}
-		cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		out, err := exec.CommandContext(cctx, m.ManageBin, tmp, "add", p).CombinedOutput()
-		cancel()
-		if err != nil {
-			m.logf("kiwix-manage could not add %s: %v %s", f, err, strings.TrimSpace(string(out)))
-			failed = append(failed, f)
-			continue
-		}
-		count++
+		paths = append(paths, p)
 	}
-	data, err := os.ReadFile(tmp)
-	if err != nil {
-		return err
-	}
-	os.Remove(tmp)
-	if err := fsutil.WriteFileAtomic(m.Library, data, 0o644); err != nil {
+	count, err := m.engine().SetBooks(ctx, paths)
+	var oe *OpenError
+	if errors.As(err, &oe) {
+		failed = append(failed, oe.Files...)
+	} else if err != nil {
 		return err
 	}
 	m.mu.Lock()
@@ -121,11 +110,9 @@ func (m *Manager) logf(format string, args ...any) {
 	}
 }
 
-// Run keeps kiwix-serve running until ctx ends, restarting it with backoff.
+// Run keeps the library's web server running until ctx ends, starting it
+// again with backoff when it stops.
 func (m *Manager) Run(ctx context.Context) {
-	if _, err := os.Stat(m.Library); errors.Is(err, os.ErrNotExist) {
-		fsutil.WriteFileAtomic(m.Library, []byte("<library version=\"20110515\"></library>\n"), 0o644)
-	}
 	backoff := time.Second
 	for ctx.Err() == nil {
 		if !m.Available() {
@@ -138,32 +125,17 @@ func (m *Manager) Run(ctx context.Context) {
 			}
 		}
 		start := time.Now()
-		cmd := exec.CommandContext(ctx, m.ServeBin,
-			"--library", m.Library, "--monitorLibrary",
-			"--address", "127.0.0.1", "--port", strconv.Itoa(m.Port),
-			"--nodatealiases", "--blockexternal", "--skipInvalid",
-			"--threads", "8", "--searchLimit", "50",
-			"--attachToProcess", strconv.Itoa(os.Getpid()))
-		cmd.Stdout = io.Discard
-		cmd.Stderr = io.Discard
-		if m.Logger != nil {
-			cmd.Stderr = m.Logger.Writer()
+		m.mu.Lock()
+		m.running = true
+		m.mu.Unlock()
+		err := m.engine().Serve(ctx, m.Port)
+		m.mu.Lock()
+		m.running = false
+		m.mu.Unlock()
+		if ctx.Err() != nil {
+			return
 		}
-		if err := cmd.Start(); err != nil {
-			m.logf("start failed: %v", err)
-		} else {
-			m.mu.Lock()
-			m.running = true
-			m.mu.Unlock()
-			err := cmd.Wait()
-			m.mu.Lock()
-			m.running = false
-			m.mu.Unlock()
-			if ctx.Err() != nil {
-				return
-			}
-			m.logf("kiwix-serve exited: %v", err)
-		}
+		m.logf("the library engine stopped: %v", err)
 		if time.Since(start) > time.Minute {
 			backoff = time.Second
 		}

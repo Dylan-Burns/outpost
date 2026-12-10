@@ -1,0 +1,87 @@
+package kiwix
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type fakeEngine struct {
+	mu     sync.Mutex
+	sets   [][]string
+	serves int
+}
+
+func (f *fakeEngine) SetBooks(_ context.Context, paths []string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sets = append(f.sets, append([]string(nil), paths...))
+	return len(paths), nil
+}
+
+func (f *fakeEngine) Serve(ctx context.Context, _ int) error {
+	f.mu.Lock()
+	f.serves++
+	n := f.serves
+	f.mu.Unlock()
+	if n == 1 {
+		return errors.New("first start fails")
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestRebuildUsesEngine(t *testing.T) {
+	dir := t.TempDir()
+	e := &fakeEngine{}
+	m := &Manager{ZimDir: dir, Library: filepath.Join(dir, "library.xml"), Engine: e}
+	err := m.Rebuild(context.Background(), []string{"a.zim", "../x.zim"})
+	if err == nil || !strings.Contains(err.Error(), "../x.zim") {
+		t.Fatalf("want an error naming ../x.zim, got %v", err)
+	}
+	if len(e.sets) != 1 || len(e.sets[0]) != 1 || e.sets[0][0] != filepath.Join(dir, "a.zim") {
+		t.Fatalf("SetBooks got %v", e.sets)
+	}
+	if m.Books() != 1 {
+		t.Fatalf("Books() = %d, want 1", m.Books())
+	}
+}
+
+func TestRunRestartsEngine(t *testing.T) {
+	dir := t.TempDir()
+	e := &fakeEngine{}
+	m := &Manager{ZimDir: dir, Library: filepath.Join(dir, "library.xml"), Engine: e}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { m.Run(ctx); close(done) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		e.mu.Lock()
+		n := e.serves
+		e.mu.Unlock()
+		if n >= 2 && m.Running() {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the engine was not started again after it failed (Serve called %d times)", n)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Run did not return within a second of cancelling")
+	}
+}
+
+func TestAvailableWithEngine(t *testing.T) {
+	m := &Manager{Engine: &fakeEngine{}}
+	if !m.Available() {
+		t.Fatal("a manager with an engine and no programs should be available")
+	}
+}
