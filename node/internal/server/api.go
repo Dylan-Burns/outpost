@@ -54,6 +54,13 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		// that work there ("linux", "darwin" or "windows").
 		"hostOS": runtime.GOOS,
 	}
+	if s.embedded() {
+		// Inside the Apple app: no claiming, no sign-in, nothing public.
+		resp["embedded"] = true
+		resp["claimed"] = true
+		resp["publicAccess"] = false
+		resp["assistantPublic"] = false
+	}
 	if signedIn {
 		resp["csrf"] = sess.CSRF
 	}
@@ -629,6 +636,9 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if req.NodeName == "" || len(req.NodeName) > 60 {
 		writeErr(w, http.StatusBadRequest, "the name must have 1 to 60 characters")
 		return
+	}
+	if s.embedded() {
+		req.PublicAccess, req.AssistantPublic = false, false
 	}
 	s.Store.Update(func(st *state.State) error { st.Settings = req; return nil })
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

@@ -51,6 +51,12 @@ type Server struct {
 	SetupCode func() string
 	// ClearSetupCode is called once the node has been claimed.
 	ClearSetupCode func()
+	// OwnerToken is set by the Apple app: a request that carries it as the
+	// outpost_owner cookie is the administrator, and nobody else can be.
+	OwnerToken string
+	// ReaderToken is set by the Apple app: a request that carries it as the
+	// outpost_reader cookie may read the library and nothing more.
+	ReaderToken string
 
 	loginLimit *auth.Limiter  // per IPv4 address or IPv6 /64
 	wideLimit  *auth.Limiter  // per IPv6 /56
@@ -101,9 +107,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/assistant", s.assistantUser(s.handleAssistantInfo))
 	mux.HandleFunc("POST /api/assistant/chat", s.assistantUser(s.handleChat))
 	// Account.
-	mux.HandleFunc("POST /api/setup/claim", s.handleClaim)
-	mux.HandleFunc("POST /api/login", s.handleLogin)
-	mux.HandleFunc("POST /api/logout", s.handleLogout)
+	mux.HandleFunc("POST /api/setup/claim", s.account(s.handleClaim))
+	mux.HandleFunc("POST /api/login", s.account(s.handleLogin))
+	mux.HandleFunc("POST /api/logout", s.account(s.handleLogout))
 	// Admin.
 	mux.HandleFunc("GET /api/catalog", s.admin(s.handleCatalog))
 	mux.HandleFunc("POST /api/selection", s.admin(s.handleSelection))
@@ -116,7 +122,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/catalog/refresh", s.admin(s.handleCatalogRefresh))
 	mux.HandleFunc("GET /api/system", s.admin(s.handleSystem))
 	mux.HandleFunc("PUT /api/settings", s.admin(s.handleSettings))
-	mux.HandleFunc("POST /api/password", s.admin(s.handlePassword))
+	mux.HandleFunc("POST /api/password", s.account(s.admin(s.handlePassword)))
 	mux.HandleFunc("GET /", s.handleUI)
 	return s.secure(mux)
 }
@@ -292,6 +298,12 @@ func (s *Server) checkWith(th *auth.Throttle, r *http.Request, check func() bool
 // cookie jar (cookies ignore ports), so a script there could plant a junk
 // cookie with a longer path that the browser sends first.
 func (s *Server) session(r *http.Request) (key string, sess state.Session, ok bool) {
+	if s.embedded() {
+		if carries(r, ownerCookie, s.OwnerToken) {
+			return "owner", s.ownerSession(), true
+		}
+		return "", state.Session{}, false
+	}
 	n := 0
 	for _, c := range r.Cookies() {
 		if c.Name != cookieName {
@@ -351,6 +363,9 @@ func (s *Server) newSession(w http.ResponseWriter, r *http.Request) (string, err
 }
 
 func (s *Server) publicAccess() bool {
+	if s.embedded() {
+		return false // other apps on the device can reach the ports
+	}
 	var pub bool
 	s.Store.View(func(st *state.State) { pub = st.Settings.PublicAccess || !st.SetupComplete })
 	return pub
@@ -373,7 +388,7 @@ func (s *Server) assistantUser(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var pub bool
 		s.Store.View(func(st *state.State) { pub = st.Settings.PublicAccess && st.Settings.AssistantPublic })
-		if !pub {
+		if !pub || s.embedded() {
 			if _, _, ok := s.session(r); !ok {
 				writeErr(w, http.StatusUnauthorized, "sign in to use the assistant")
 				return

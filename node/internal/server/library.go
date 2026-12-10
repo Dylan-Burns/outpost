@@ -59,7 +59,7 @@ func (s *Server) LibraryHandler() http.Handler {
 			return
 		}
 		if !s.publicAccess() {
-			if _, _, ok := s.session(r); !ok {
+			if _, _, ok := s.session(r); !ok && !s.isReader(r) {
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				w.WriteHeader(http.StatusUnauthorized)
 				w.Write([]byte(signInPage))
