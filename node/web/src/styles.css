@@ -38,7 +38,8 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-html { scrollbar-color: #5a5a5a #000; }
+/* An iPhone on its side would otherwise enlarge the text by its own rules. */
+html { scrollbar-color: #5a5a5a #000; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { background: var(--bg); color: var(--text); font: 400 15.5px/1.55 var(--sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 ::selection { background: #fff; color: #000; }
 a { color: var(--fg); text-decoration-thickness: 1px; text-underline-offset: 0.22em; }
@@ -78,8 +79,11 @@ table.facts td:first-child,
 .skip:focus { left: 1rem; top: 1rem; background: var(--fg); color: var(--bg); padding: 0.5rem 1rem; z-index: 10; }
 
 /* Shell */
-.topbar { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
-.topbar-inner { max-width: 1180px; margin: 0 auto; display: flex; align-items: center; gap: 1.25rem; padding: 0 1rem; min-height: 3.5rem; }
+/* The page runs to the edges of the glass (viewport-fit=cover), so the bars
+   and the page keep clear of the notch, the rounded corners and the home
+   indicator themselves. On every other screen these insets are zero. */
+.topbar { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); padding-top: env(safe-area-inset-top, 0px); }
+.topbar-inner { max-width: 1180px; margin: 0 auto; display: flex; align-items: center; gap: 1.25rem; padding: 0 max(1rem, env(safe-area-inset-right, 0px)) 0 max(1rem, env(safe-area-inset-left, 0px)); min-height: 3.5rem; }
 .brand { display: flex; align-items: center; gap: 0.65rem; font: 800 0.95rem/1 var(--sans); font-stretch: 125%; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg); text-decoration: none; white-space: nowrap; }
 .brand:hover { background: none; color: var(--fg); }
 .brand svg { width: 1.25rem; height: 1.25rem; flex: none; }
@@ -88,7 +92,9 @@ table.facts td:first-child,
 .nav a { display: flex; align-items: center; color: var(--dim); text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; border-top: 2px solid transparent; }
 .nav a:hover { background: none; color: var(--fg); }
 .nav a[aria-current="page"] { color: var(--fg); border-bottom-color: var(--fg); }
-main { max-width: 1180px; margin: 0 auto; padding: 2rem 1rem 5rem; }
+main { max-width: 1180px; margin: 0 auto; padding: 2rem max(1rem, env(safe-area-inset-right, 0px)) calc(5rem + env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px)); }
+/* Setup and sign-in have no bar above them to keep clear of the status bar. */
+#app > main:first-child { padding-top: calc(2rem + env(safe-area-inset-top, 0px)); }
 
 /* Primitives */
 .card { background: var(--bg); border: 1px solid var(--line-2); padding: 1.25rem 1.3rem; }
@@ -168,7 +174,7 @@ label.field > span { display: block; margin-bottom: 0.4rem; color: var(--dim); }
 .steps li::before { content: "0" counter(step) "  "; white-space: pre; }
 .steps li.done { border-color: var(--line-2); color: var(--text); }
 .steps li.current { border-color: var(--fg); color: var(--fg); font-weight: 700; }
-.wizard-nav { position: sticky; bottom: 0; z-index: 4; margin-top: 1.75rem; padding: 0.9rem 0; border-top: 1px solid var(--line-2); background: var(--bg); }
+.wizard-nav { position: sticky; bottom: 0; z-index: 4; margin-top: 1.75rem; padding: 0.9rem 0 calc(0.9rem + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line-2); background: var(--bg); }
 .choice { display: block; padding: 0.95rem 1.05rem; border: 1px solid var(--line-2); cursor: pointer; }
 .choice:hover { background: var(--fill); }
 .choice.on, .choice.on:hover { background: var(--bg); position: relative; }
@@ -220,11 +226,21 @@ details > summary:hover { color: var(--fg); }
 .result p { margin: 0.3rem 0 0; color: var(--text); font-size: 0.93rem; }
 
 /* Maps */
-.mapwrap { display: grid; grid-template-columns: 280px 1fr; gap: 1rem; height: calc(100vh - 190px); min-height: 420px; }
+/* The second height is the screen as it is now, without the part Safari's
+   own bars cover on a phone or tablet; older browsers keep the first. */
+.mapwrap { display: grid; grid-template-columns: 280px 1fr; gap: 1rem; height: calc(100vh - 190px); height: calc(100dvh - 190px - env(safe-area-inset-top, 0px)); min-height: 420px; }
 .mapwrap .side { overflow: auto; }
 .mapwrap .side button { width: 100%; margin-bottom: -1px; justify-content: space-between; text-align: left; }
 #map { min-height: 400px; border: 1px solid var(--line-2); overflow: hidden; }
-@media (max-width: 760px) { .mapwrap { grid-template-columns: 1fr; height: auto; } #map { height: 60vh; } .mapwrap .side { max-height: 180px; } }
+@media (max-width: 760px) { .mapwrap { grid-template-columns: 1fr; height: auto; min-height: 0; } #map { height: 60vh; height: 60dvh; min-height: 260px; } .mapwrap .side { max-height: 180px; } }
+/* A phone on its side is wide and very short: the list goes beside the map,
+   and the map takes what height there is, so all of it can be seen at once. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .mapwrap { grid-template-columns: minmax(150px, 30%) 1fr; height: calc(100vh - 5.5rem); height: calc(100dvh - 5.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); min-height: 200px; }
+  .mapwrap .side { max-height: none; }
+  #map { height: auto; min-height: 0; }
+  main { padding-top: 1rem; padding-bottom: env(safe-area-inset-bottom, 0px); }
+}
 /* The map library's own buttons and labels, brought into line. */
 #map .maplibregl-ctrl-group { border: 1px solid var(--line-2); border-radius: 0; background: #000; box-shadow: none; }
 #map .maplibregl-ctrl-group button { border-radius: 0; }
@@ -250,7 +266,7 @@ details > summary:hover { color: var(--fg); }
 .note-card .note-text { margin: 0; white-space: pre-line; line-height: 1.5; }
 .answer-label { margin: 0 0 0.35rem; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; }
 .msg abbr { text-decoration: none; border-bottom: 1px dotted currentColor; cursor: help; }
-.composer { display: flex; position: sticky; bottom: 0.5rem; background: var(--bg); }
+.composer { display: flex; position: sticky; bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px)); background: var(--bg); }
 .composer textarea { min-height: 3.4rem; resize: none; border-right: 0; }
 
 /* Downloads: one line of facts for all of it, then one row for each. */
@@ -282,8 +298,9 @@ details > summary:hover { color: var(--fg); }
 .job.is-done .job-main strong, .job.is-cancelled .job-main strong { color: var(--text); font-weight: 500; }
 .job.is-queued .job-pct, .job.is-waiting .job-pct { color: var(--dim); }
 
-table.facts { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
-table.facts td { padding: 0.5rem 0; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--fg); }
+table.facts { width: 100%; border-collapse: collapse; font-size: 0.92rem; table-layout: fixed; }
+/* A long computer name or folder breaks where it must rather than widen the page. */
+table.facts td { padding: 0.5rem 0; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--fg); overflow-wrap: anywhere; }
 table.facts td:first-child { width: 40%; padding-right: 1rem; color: var(--dim); }
 
 .center-card { max-width: 480px; margin: 6vh auto; }
@@ -302,12 +319,35 @@ table.facts td:first-child { width: 40%; padding-right: 1rem; color: var(--dim);
   .job-state { justify-self: start; }
   .job-actions { grid-column: 1 / -1; }
 }
+/* Where the steps cannot all fit, each is as wide as its own words and the
+   row scrolls; squeezed to equal widths, the words ran over each other. */
+@media (max-width: 900px) { .steps li { flex: 1 0 auto; padding-right: 0.6rem; } }
 @media (max-width: 640px) {
   .topbar-inner { flex-wrap: wrap; padding-top: 0.6rem; gap: 0.6rem 1rem; }
+  .topbar-inner > .btn { margin-left: auto; }
   .nav { order: 3; flex-basis: 100%; align-self: auto; }
   .nav a { padding: 0.55rem 0; }
   .tiers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tiers button:nth-child(3) { border-left: 0; }
   .tiers button:nth-child(n + 3) { border-top: 1px solid var(--fg); }
   .grid.cols-2, .grid.cols-3 { grid-template-columns: minmax(0, 1fr); }
+}
+/* Fingers, not a mouse (phones and tablets). Safari zooms the whole page in
+   when a field whose text is under 16px is tapped, and does not zoom back; and
+   a finger needs about 44px to land on. Screens with a mouse are untouched. */
+@media (pointer: coarse) {
+  input[type="text"], input[type="password"], input[type="search"], select, textarea { font-size: 16px; }
+  .searchbar input { font-size: 1.05rem; }
+  .btn { min-height: 2.75rem; }
+  .brand { min-height: 2.75rem; }
+  .nav { gap: 0.35rem; margin: 0 -0.5rem; }
+  .nav a { flex: none; min-width: 2.75rem; min-height: 2.75rem; padding: 0 0.5rem; justify-content: center; }
+  .chip button { min-width: 2.75rem; min-height: 2.75rem; margin: -0.6rem -0.3rem -0.6rem 0; }
+  .regions label { padding-top: 0.7rem; padding-bottom: 0.7rem; }
+  .switch { padding: 0.65rem 0; }
+  .row > .switch { min-height: 2.75rem; align-items: center; }
+  .row > .switch input { margin-top: 0; }
+  details > summary { padding: 0.65rem 0; margin-top: 0.1rem; }
+  .sources a { padding: 0.6rem 0.7rem; }
+  .mapwrap .side button { min-height: 2.75rem; }
 }

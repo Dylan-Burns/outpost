@@ -11,10 +11,17 @@ await mkdir(out + "assets", { recursive: true });
 // bundle in a folder named for the version, because /assets/ is cached as
 // immutable, and the page is told where they are.
 const maplibre = JSON.parse(await readFile("node_modules/maplibre-gl/package.json", "utf8")).version;
-const workerDir = `maplibre-gl-${maplibre}`;
+// As published they use syntax newer than the oldest Safari the dashboard is
+// built for (static blocks in classes, which an iPad left on iPadOS 15 cannot
+// read: there the map stayed empty). They go through the same rewriting as
+// the rest, and the folder's name says so, since browsers keep the old copy.
+const target = ["es2020", "safari15"];
+const workerDir = `maplibre-gl-${maplibre}-safari15`;
 await mkdir(out + "assets/" + workerDir, { recursive: true });
 for (const f of ["maplibre-gl-worker.mjs", "maplibre-gl-shared.mjs"]) {
-  await writeFile(`${out}assets/${workerDir}/${f}`, await readFile(`node_modules/maplibre-gl/dist/${f}`));
+  const src = await readFile(`node_modules/maplibre-gl/dist/${f}`, "utf8");
+  const { code } = await esbuild.transform(src, { loader: "js", format: "esm", target, minify: true });
+  await writeFile(`${out}assets/${workerDir}/${f}`, code);
 }
 
 const result = await esbuild.build({
@@ -28,7 +35,7 @@ const result = await esbuild.build({
   assetNames: "[name]-[hash]",
   minify: true,
   sourcemap: false,
-  target: ["es2020", "safari15"],
+  target,
   jsx: "automatic",
   jsxImportSource: "preact",
   metafile: true,
@@ -47,5 +54,8 @@ const html = (await readFile("src/index.html", "utf8"))
   .replace("<!--JS-->", `<script type="module" src="/assets/${js}"></script>`);
 await writeFile(out + "index.html", html);
 await writeFile(out + "favicon.svg", await readFile("src/favicon.svg"));
+// What an iPhone or iPad reads when the page is added to the Home Screen
+// (tests/e2e/icons.mjs draws the icons from the favicon).
+for (const f of ["icon-180.png", "icon-512.png", "manifest.webmanifest"]) await writeFile(out + f, await readFile("src/" + f));
 const total = Object.values(result.metafile.outputs).reduce((n, o) => n + o.bytes, 0);
 console.log(`dashboard built: ${outputs.length} files, ${(total / 1024).toFixed(0)} KiB`);

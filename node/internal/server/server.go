@@ -416,6 +416,11 @@ func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 				if strings.HasPrefix(p, "assets/") {
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 				}
+				if strings.HasSuffix(p, ".webmanifest") {
+					// Not a type Go knows; phones read it when the page is
+					// added to their Home Screen.
+					w.Header().Set("Content-Type", "application/manifest+json")
+				}
 				http.FileServerFS(sub).ServeHTTP(w, r)
 				return
 			}

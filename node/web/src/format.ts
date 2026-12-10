@@ -45,20 +45,31 @@ export async function copyText(text: string): Promise<boolean> {
   } catch {
     /* fall through */
   }
-  const area = document.createElement("textarea");
-  area.value = text;
-  area.setAttribute("readonly", "");
-  area.style.position = "fixed";
-  area.style.opacity = "0";
-  document.body.appendChild(area);
-  area.select();
+  // The text is put on the page, selected and copied as a person would. It is
+  // plain text in the page, not a form field: Safari on an iPhone or iPad
+  // will not select a read-only field, and one that can be typed in brings up
+  // the keyboard and scrolls the page to it.
+  const holder = document.createElement("span");
+  holder.textContent = text;
+  holder.setAttribute("aria-hidden", "true");
+  holder.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none;white-space:pre;-webkit-user-select:text;user-select:text";
+  document.body.appendChild(holder);
+  const selection = window.getSelection();
+  const before = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
   let ok = false;
   try {
+    const range = document.createRange();
+    range.selectNodeContents(holder);
+    selection?.removeAllRanges();
+    selection?.addRange(range);
     ok = document.execCommand("copy");
   } catch {
     ok = false;
   }
-  area.remove();
+  // Leave the reader's own selection as it was.
+  selection?.removeAllRanges();
+  if (before) selection?.addRange(before);
+  holder.remove();
   return ok;
 }
 
