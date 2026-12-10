@@ -129,6 +129,12 @@ if ((Exec $Keygen "-Y sign -q -f `"$Key`" -n outpost-release `"$(Join-Path $Rel 
 if ((Exec $Keygen "-Y sign -q -f `"$Key`" -n outpost-release-index `"$latest`"") -ne 0) { Fail 'could not sign the release list' }
 foreach ($f in @((Join-Path $Rel 'SHA256SUMS.sig'), "$latest.sig")) { if (-not (Test-Path -LiteralPath $f)) { Fail "signing left no $f" } }
 $pub = ([System.IO.File]::ReadAllText("$Key.pub")).Trim()
+# Before the installer is asked to check these signatures, check them here.
+[System.IO.File]::WriteAllText((Join-Path $Work 'allowed'), "outpost-release $pub`n", $ascii)
+foreach ($pair in @(@('outpost-release', (Join-Path $Rel 'SHA256SUMS')), @('outpost-release-index', $latest))) {
+  $check = '/d /s /c ""{0}" -Y verify -f "{1}" -I outpost-release -n {2} -s "{3}.sig" < "{3}""' -f $Keygen, (Join-Path $Work 'allowed'), $pair[0], $pair[1]
+  if ((Exec $env:ComSpec $check) -ne 0) { Fail "the test's own signature on $($pair[1]) does not verify" }
+}
 $source = [System.IO.File]::ReadAllText((Join-Path $Root 'install\install.ps1'))
 $keyLine = [regex]'(?m)^\$ReleaseKey = ''[^'']*'''
 if ($keyLine.Matches($source).Count -ne 1) { Fail 'install.ps1 does not hold exactly one release key line' }

@@ -335,34 +335,31 @@ try {
     return $true
   }
 
-  # Verify-Sig checks FILE against SIGFILE with the release key. The file goes
-  # to ssh-keygen byte for byte; a PowerShell pipe would rewrite its line ends.
+  # Verify-Sig checks FILE against SIGFILE with the release key. ssh-keygen
+  # reads the file on its input, and it must get the very bytes that were
+  # signed. A PowerShell pipe rewrites line ends, and .NET's own pipe can put
+  # a byte-order mark in front, so the file is handed over by cmd.exe, whose
+  # "<" passes the file itself.
   function Verify-Sig([string]$Namespace, [string]$File, [string]$SigFile) {
     $allowed = Join-Path $Work 'allowed_signers'
+    $said = Join-Path $Work 'ssh-keygen.txt'
     [System.IO.File]::WriteAllText($allowed, "outpost-release $ReleaseKey`n", (New-Object System.Text.ASCIIEncoding))
+    foreach ($path in @($SshKeygen, $allowed, $File, $SigFile, $said)) {
+      if ($path -match '[&|<>^%!"]') { Die "cannot check signatures with this character in a path: $path" }
+    }
+    $line = '"{0}" -Y verify -f "{1}" -I outpost-release -n {2} -s "{3}" < "{4}" > "{5}" 2>&1' -f $SshKeygen, $allowed, $Namespace, $SigFile, $File, $said
     $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = $SshKeygen
-    $psi.Arguments = '-Y verify -f "{0}" -I outpost-release -n {1} -s "{2}"' -f $allowed, $Namespace, $SigFile
+    $psi.FileName = $env:ComSpec
+    # /s: cmd takes off the outermost pair of quotes and reads the rest as written.
+    $psi.Arguments = '/d /s /c "' + $line + '"'
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
-    $psi.RedirectStandardInput = $true
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
     $p = [System.Diagnostics.Process]::Start($psi)
-    $out = $p.StandardOutput.ReadToEndAsync()
-    $err = $p.StandardError.ReadToEndAsync()
-    $bytes = [System.IO.File]::ReadAllBytes($File)
-    # The bytes go down the pipe itself and the pipe is closed directly. The
-    # text writer .NET wraps around it can add a byte-order mark of its own
-    # when it is closed, which would no longer be the file that was signed.
-    $pipe = $p.StandardInput.BaseStream
-    try { $pipe.Write($bytes, 0, $bytes.Length); $pipe.Flush() } catch { }
-    try { $pipe.Close() } catch { }
     $p.WaitForExit()
-    $null = $out.Result
     if ($p.ExitCode -ne 0) {
-      $said = ([string]$err.Result).Trim()
-      if ($said) { Note "ssh-keygen: $said" }
+      $why = ''
+      try { $why = ([System.IO.File]::ReadAllText($said)).Trim() } catch { $why = '' }
+      if ($why) { Note "ssh-keygen: $why" }
     }
     return ($p.ExitCode -eq 0)
   }
