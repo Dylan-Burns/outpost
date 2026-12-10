@@ -436,6 +436,7 @@ try {
     if (Port-Busy $p) { Die "port $p is already in use. Run again with -Port and -LibraryPort to pick free ones." }
   }
   # The content folder is looked at now, before anything is installed.
+  $dataOurs = $false
   if (Test-Path -LiteralPath $DataDir) {
     $item = Get-Item -LiteralPath $DataDir -Force
     if (-not $item.PSIsContainer) { Die "$DataDir is a file, not a folder." }
@@ -451,6 +452,7 @@ try {
       if (-not $ours) {
         Die "$DataDir already has files in it that are not an Outpost's. Give -DataDir an empty folder: it becomes private to Outpost."
       }
+      $dataOurs = $true
     }
   }
   $binPath = '"' + $Exe + '" serve'
@@ -507,6 +509,16 @@ try {
   }
   try { Set-Private $DataDir 'Modify' } catch {
     Die "cannot protect ${DataDir}: $($_.Exception.Message) The content folder must be on a drive formatted as NTFS."
+  }
+  # The folder is closed now, so this second look is the last word. Between
+  # the first look and this one another account on the PC could have swapped
+  # the folder for a link, or put files in an empty one to be taken for the
+  # node's own. Either is refused.
+  if (((Get-Item -LiteralPath $DataDir -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+    Die "$DataDir became a link while Outpost was installing. Remove it and run the installer again."
+  }
+  if (-not $dataOurs -and @(Get-ChildItem -LiteralPath $DataDir -Force | Select-Object -First 1).Count -gt 0) {
+    Die "files appeared in $DataDir while Outpost was installing, and they are not Outpost's. Remove the folder and run the installer again."
   }
 
   # A running program cannot be replaced on Windows, so the node is stopped
@@ -598,6 +610,9 @@ try {
   for ($i = 0; $i -lt 5 -and -not $code; $i++) {
     try { $code = ([System.IO.File]::ReadAllText((Join-Path $DataDir 'setup-code'))).Trim() } catch { Start-Sleep -Seconds 1 }
   }
+  # The code is shown and handed to a browser below, so anything that is not
+  # shaped like a setup code is dropped.
+  if ($code -notmatch '^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$') { $code = '' }
 
   Write-Host ''
   Write-Host "Outpost $Version is running."
