@@ -60,3 +60,52 @@ func TestExtractReportsAndChecks(t *testing.T) {
 		t.Fatalf("want 'produced no archive', got %v", err)
 	}
 }
+
+// Cancelling stops the wait even when the cutter is slow to notice.
+func TestExtractStopsWhenCancelled(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "region.pmtiles")
+	ctx, cancel := context.WithCancel(context.Background())
+	stubborn := func(_ context.Context, _, _ string, _ int, out string) error {
+		os.WriteFile(out, make([]byte, 500), 0o644)
+		time.Sleep(3 * time.Second) // ignores ctx for a while
+		return nil
+	}
+	go func() { time.Sleep(100 * time.Millisecond); cancel() }()
+	start := time.Now()
+	err := Extract(ctx, stubborn, "b", "", 6, out, nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("want context.Canceled, got %v", err)
+	}
+	if time.Since(start) > 4*time.Second {
+		t.Fatal("Extract did not return after the cutter finished")
+	}
+	if _, statErr := os.Stat(out); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatal("a cancelled cut left its file behind")
+	}
+}
+
+// The pmtiles program is started exactly as the node has always started it.
+func TestExecRunsThePMTilesProgram(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "calls.log")
+	bin := filepath.Join(dir, "pmtiles")
+	os.WriteFile(bin, []byte("#!/bin/sh\necho \"$*\" >> "+log+"\nhead -c 300 /dev/zero > \"$3\"\n"), 0o755)
+	out := filepath.Join(dir, "r.pmtiles")
+	if err := Extract(context.Background(), Exec(bin), "https://b/p.pmtiles", "g.json", 12, out, nil); err != nil {
+		t.Fatal(err)
+	}
+	calls, _ := os.ReadFile(log)
+	want := "extract https://b/p.pmtiles " + out + " --maxzoom=12 --download-threads=4 --region=g.json\n"
+	if string(calls) != want {
+		t.Fatalf("pmtiles was run with %q, want %q", calls, want)
+	}
+	err := Extract(context.Background(), Exec(filepath.Join(dir, "missing")), "b", "", 6, out, nil)
+	if err == nil || err.Error() != "the pmtiles tool is not installed" {
+		t.Fatalf("with no program: %v", err)
+	}
+	os.WriteFile(bin, []byte("#!/bin/sh\necho 'first line' >&2\necho 'fetch failed: 503' >&2\nexit 3\n"), 0o755)
+	err = Extract(context.Background(), Exec(bin), "b", "", 6, out, nil)
+	if err == nil || err.Error() != "pmtiles extract failed: exit status 3: fetch failed: 503" {
+		t.Fatalf("with a failing program: %v", err)
+	}
+}

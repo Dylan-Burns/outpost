@@ -23,8 +23,8 @@ type Engine interface {
 	// them.
 	SetBooks(ctx context.Context, paths []string) (int, error)
 	// Serve runs the library's web server on 127.0.0.1:port until ctx ends
-	// or the server fails.
-	Serve(ctx context.Context, port int) error
+	// or the server fails. It calls ready once the server has started.
+	Serve(ctx context.Context, port int, ready func()) error
 }
 
 // OpenError names the archives an engine could not open.
@@ -88,7 +88,7 @@ func (e *execEngine) SetBooks(ctx context.Context, paths []string) (int, error) 
 	return count, nil
 }
 
-func (e *execEngine) Serve(ctx context.Context, port int) error {
+func (e *execEngine) Serve(ctx context.Context, port int, ready func()) error {
 	if _, err := os.Stat(e.library); errors.Is(err, os.ErrNotExist) {
 		fsutil.WriteFileAtomic(e.library, []byte(emptyLibrary), 0o644)
 	}
@@ -106,5 +106,6 @@ func (e *execEngine) Serve(ctx context.Context, port int) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	ready()
 	return cmd.Wait()
 }

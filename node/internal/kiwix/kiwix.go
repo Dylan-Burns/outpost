@@ -125,10 +125,11 @@ func (m *Manager) Run(ctx context.Context) {
 			}
 		}
 		start := time.Now()
-		m.mu.Lock()
-		m.running = true
-		m.mu.Unlock()
-		err := m.engine().Serve(ctx, m.Port)
+		err := m.engine().Serve(ctx, m.Port, func() {
+			m.mu.Lock()
+			m.running = true
+			m.mu.Unlock()
+		})
 		m.mu.Lock()
 		m.running = false
 		m.mu.Unlock()

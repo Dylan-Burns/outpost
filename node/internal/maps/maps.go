@@ -70,6 +70,15 @@ func Extract(ctx context.Context, run Extractor, build, geometry string, maxzoom
 				return errors.New("pmtiles extract produced no archive")
 			}
 			return nil
+		case <-ctx.Done():
+			// Give the cutter a moment to notice, so it is not still
+			// writing the file that is about to be removed.
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+			}
+			os.Remove(out)
+			return ctx.Err()
 		case <-tick.C:
 			if st, err := os.Stat(out); err == nil && progress != nil {
 				progress(st.Size())

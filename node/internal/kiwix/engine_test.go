@@ -14,6 +14,7 @@ type fakeEngine struct {
 	mu     sync.Mutex
 	sets   [][]string
 	serves int
+	hold   chan struct{}
 }
 
 func (f *fakeEngine) SetBooks(_ context.Context, paths []string) (int, error) {
@@ -23,14 +24,20 @@ func (f *fakeEngine) SetBooks(_ context.Context, paths []string) (int, error) {
 	return len(paths), nil
 }
 
-func (f *fakeEngine) Serve(ctx context.Context, _ int) error {
+func (f *fakeEngine) Serve(ctx context.Context, _ int, ready func()) error {
 	f.mu.Lock()
 	f.serves++
 	n := f.serves
 	f.mu.Unlock()
 	if n == 1 {
-		return errors.New("first start fails")
+		return errors.New("first start fails") // never became ready
 	}
+	select {
+	case <-f.hold: // the test lets the engine finish starting
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	ready()
 	<-ctx.Done()
 	return ctx.Err()
 }
@@ -53,7 +60,7 @@ func TestRebuildUsesEngine(t *testing.T) {
 
 func TestRunRestartsEngine(t *testing.T) {
 	dir := t.TempDir()
-	e := &fakeEngine{}
+	e := &fakeEngine{hold: make(chan struct{})}
 	m := &Manager{ZimDir: dir, Library: filepath.Join(dir, "library.xml"), Engine: e}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -63,11 +70,23 @@ func TestRunRestartsEngine(t *testing.T) {
 		e.mu.Lock()
 		n := e.serves
 		e.mu.Unlock()
-		if n >= 2 && m.Running() {
+		if n >= 2 {
 			break
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("the engine was not started again after it failed (Serve called %d times)", n)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// Started but not yet listening: the library is not running.
+	time.Sleep(50 * time.Millisecond)
+	if m.Running() {
+		t.Fatal("Running() is true before the engine said it was ready")
+	}
+	close(e.hold)
+	for !m.Running() {
+		if time.Now().After(deadline) {
+			t.Fatal("Running() stayed false after the engine was ready")
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

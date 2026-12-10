@@ -137,3 +137,16 @@ func TestCatalogOffersAPocketSelectionInTheApp(t *testing.T) {
 		t.Fatal("a node on a computer offered a pocket selection")
 	}
 }
+
+// A junk cookie planted ahead of the real one does not lock the owner out.
+func TestPlantedOwnerCookieDoesNotLockOut(t *testing.T) {
+	e := embeddedEnv(t)
+	hdr := map[string]string{"Cookie": ownerCookie + "=junk; " + ownerCookie + "=" + testOwner}
+	if code, _ := e.do("GET", "/api/system", "", hdr); code != 200 {
+		t.Fatalf("owner behind a planted cookie: %d, want 200", code)
+	}
+	e.s.ReaderToken = ""
+	if code, _ := e.do("GET", "/api/system", "", cookie(readerCookie, "")); code != 401 {
+		t.Fatalf("an empty reader cookie against an empty token: %d, want 401", code)
+	}
+}
