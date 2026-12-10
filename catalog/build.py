@@ -269,6 +269,30 @@ def model_size(name):
     return sum(l["size"] for l in d["layers"]) + d["config"]["size"]
 
 
+def gguf_file(spec):
+    """The model file a device downloads to run a model itself (the Apple
+    app), pinned to one commit of its Hugging Face repository: its URL, file
+    name and SHA-256, read from the repository's own listing."""
+    repo, name = spec["repo"], spec["file"]
+    info = json.loads(fetch(f"https://huggingface.co/api/models/{repo}", binary=False))
+    commit = info["sha"]
+    tree = json.loads(fetch(f"https://huggingface.co/api/models/{repo}/tree/{commit}", binary=False))
+    entry = next((e for e in tree if e.get("path") == name), None)
+    if not entry or "lfs" not in entry or len(entry["lfs"].get("oid", "")) != 64:
+        raise SystemExit(f"{repo}: no file {name} with a SHA-256 at commit {commit}")
+    return {"url": f"https://huggingface.co/{repo}/resolve/{commit}/{name}", "file": name, "sha256": entry["lfs"]["oid"]}
+
+
+def model_item(m, size):
+    item = {"id": "model-" + slug(m["model"]), "kind": "model", "title": m["title"], "description": m["description"],
+            "size": size, "model": m["model"], "ramGB": m["ramGB"], "license": "See the model's licence"}
+    if m.get("rank"):
+        item["rank"] = m["rank"]
+    if m.get("gguf"):
+        item.update(gguf_file(m["gguf"]))
+    return item
+
+
 def publish(cat, out_dir, key):
     """Write the catalog, sign it, and copy both into the node."""
     data = json.dumps(cat, indent=1, ensure_ascii=False).encode() + b"\n"
@@ -313,12 +337,7 @@ def models_only(out_dir, key):
     models = []
     for m in src["models"]:
         mid = "model-" + slug(m["model"])
-        item = {"id": mid, "kind": "model", "title": m["title"], "description": m["description"],
-                "size": old[mid]["size"] if mid in old else model_size(m["model"]), "model": m["model"],
-                "ramGB": m["ramGB"], "license": "See the model's licence"}
-        if m.get("rank"):
-            item["rank"] = m["rank"]
-        models.append(item)
+        models.append(model_item(m, old[mid]["size"] if mid in old else model_size(m["model"])))
     # Models go where they were, so the catalog's order is otherwise unchanged.
     first = next((k for k, i in enumerate(cat["items"]) if i.get("kind") == "model"), len(rest))
     cat["items"] = rest[:first] + models + rest[first:]
@@ -413,10 +432,7 @@ def main():
 
     print("Models…", file=sys.stderr)
     for m in src["models"]:
-        all_items.append({"id": "model-" + slug(m["model"]), "kind": "model", "title": m["title"], "description": m["description"],
-                          "size": model_size(m["model"]), "model": m["model"], "ramGB": m["ramGB"], "license": "See the model's licence"})
-        if m.get("rank"):
-            all_items[-1]["rank"] = m["rank"]
+        all_items.append(model_item(m, model_size(m["model"])))
 
     print("Map assets…", file=sys.stderr)
     all_items.append(map_assets(src))

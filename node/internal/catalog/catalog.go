@@ -175,6 +175,13 @@ func (c *Catalog) validate() error {
 			if !modelRE.MatchString(it.Model) {
 				return fmt.Errorf("catalog: %s: bad model name %q", it.ID, it.Model)
 			}
+			// A model file for devices that run models themselves (the Apple
+			// app): all three facts or none.
+			if it.URL != "" || it.File != "" || it.SHA256 != "" {
+				if !httpsURL(it.URL) || !fsutil.SafeName(it.File) || !strings.HasSuffix(it.File, ".gguf") || !sha256RE.MatchString(it.SHA256) {
+					return fmt.Errorf("catalog: %s: a model file needs an https url, a safe .gguf file name and a sha256", it.ID)
+				}
+			}
 		default:
 			return fmt.Errorf("catalog: %s: unknown kind %q", it.ID, it.Kind)
 		}

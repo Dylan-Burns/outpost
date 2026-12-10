@@ -1,0 +1,240 @@
+// Package localai runs the assistant's models as files kept on the device.
+// The Apple app uses it in place of Ollama, which cannot run on an iPhone:
+// the catalog names a model file (GGUF) for each model, this package
+// downloads and checks it like any other download, and a Runner supplied by
+// the app (llama.cpp) answers with it. Prompts, sources, notes and checks
+// are the assistant's own code in package ai, unchanged.
+package localai
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"sync"
+
+	"github.com/Dylan-Burns/outpost/node/internal/ai"
+	"github.com/Dylan-Burns/outpost/node/internal/catalog"
+	"github.com/Dylan-Burns/outpost/node/internal/fsutil"
+	"github.com/Dylan-Burns/outpost/node/internal/jobs"
+)
+
+// Runner runs a model file. In the Apple app it is llama.cpp.
+type Runner interface {
+	// Load reads the model file into memory with a context of that many tokens.
+	Load(path string, contextTokens int) error
+	// Unload frees the loaded model.
+	Unload()
+	// Chat answers the messages (JSON: [{"role","content"}]) with the
+	// sampling options (JSON, Ollama's names), calling onToken with each
+	// piece of text until it returns false.
+	Chat(messagesJSON, optionsJSON string, onToken func(string) bool) error
+}
+
+// Engine is an ai.Engine for model files on the device.
+type Engine struct {
+	Dir     string // where model files are kept
+	PartDir string // where downloads are kept until they are checked
+	DL      *jobs.Downloader
+	Catalog func() *catalog.Catalog
+	Run     Runner // nil: no model can run here (the simulator); Version fails
+	Name    string // what Version reports, e.g. "llama.cpp b13146"
+
+	mu     sync.Mutex // held while a model loads or answers: one at a time
+	loaded string     // file name of the loaded model, "" for none
+}
+
+var errNotHere = errors.New("this model is not available on this device")
+
+// permanent marks an error that trying again will not fix.
+func permanent(err error) error { return jobs.Permanent(err) }
+
+// item finds the catalog's model of that name that has a file to download.
+func (e *Engine) item(name string) (*catalog.Item, error) {
+	for _, it := range e.Catalog().Items {
+		if it.Kind == catalog.KindModel && it.Model == name {
+			if it.URL == "" || it.File == "" || it.SHA256 == "" {
+				return nil, permanent(errNotHere)
+			}
+			it := it
+			return &it, nil
+		}
+	}
+	return nil, permanent(fmt.Errorf("the catalog has no model %q", name))
+}
+
+func (e *Engine) path(it *catalog.Item) (string, error) {
+	return fsutil.Within(e.Dir, it.File)
+}
+
+// Version says what runs the models, or fails when nothing can.
+func (e *Engine) Version(context.Context) (string, error) {
+	if e.Run == nil {
+		return "", errors.New("models cannot run on this device")
+	}
+	return e.Name, nil
+}
+
+// List returns the models whose files are present.
+func (e *Engine) List(context.Context) ([]ai.Model, error) {
+	var out []ai.Model
+	for _, it := range e.Catalog().Items {
+		if it.Kind != catalog.KindModel || it.File == "" {
+			continue
+		}
+		p, err := fsutil.Within(e.Dir, it.File)
+		if err != nil {
+			continue
+		}
+		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+			out = append(out, ai.Model{Name: it.Model, Size: st.Size()})
+		}
+	}
+	return out, nil
+}
+
+// Pull downloads a model's file, resuming what an earlier attempt left, and
+// installs it only once its SHA-256 matches the catalog's.
+func (e *Engine) Pull(ctx context.Context, name string, progress func(done, total int64)) error {
+	it, err := e.item(name)
+	if err != nil {
+		return err
+	}
+	dest, err := e.path(it)
+	if err != nil {
+		return permanent(err)
+	}
+	part, err := fsutil.Within(e.PartDir, it.File+".part")
+	if err != nil {
+		return permanent(err)
+	}
+	for _, d := range []string{e.Dir, e.PartDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return permanent(err)
+		}
+	}
+	// The catalog's size is Ollama's, which differs from the file's; the
+	// SHA-256 is what proves the file.
+	if err := e.DL.FetchResuming(ctx, it.URL, part, it.SHA256, 0, progress, nil); err != nil {
+		return err
+	}
+	return os.Rename(part, dest)
+}
+
+// Delete removes a model's file, unloading it first.
+func (e *Engine) Delete(_ context.Context, name string) error {
+	it, err := e.item(name)
+	if err != nil {
+		return nil // nothing of ours to remove
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.loaded == it.File {
+		e.unloadLocked()
+	}
+	p, err := e.path(it)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// Warm loads a model so the first question does not wait for it.
+func (e *Engine) Warm(_ context.Context, model string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.loadLocked(model)
+}
+
+// Unload frees the loaded model: when the app leaves the screen, or when
+// the system is short of memory.
+func (e *Engine) Unload() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.unloadLocked()
+}
+
+func (e *Engine) unloadLocked() {
+	if e.loaded != "" && e.Run != nil {
+		e.Run.Unload()
+	}
+	e.loaded = ""
+}
+
+func (e *Engine) loadLocked(model string) error {
+	if e.Run == nil {
+		return errors.New("models cannot run on this device")
+	}
+	it, err := e.item(model)
+	if err != nil {
+		return err
+	}
+	if e.loaded == it.File {
+		return nil
+	}
+	p, err := e.path(it)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(p); err != nil {
+		return fmt.Errorf("the model %s has not been downloaded", model)
+	}
+	e.unloadLocked()
+	n, _ := ai.AnswerOptions["num_ctx"].(int)
+	if err := e.Run.Load(p, n); err != nil {
+		return err
+	}
+	e.loaded = it.File
+	return nil
+}
+
+// Chat answers with Outpost's answer settings.
+func (e *Engine) Chat(ctx context.Context, model string, msgs []ai.Message, onToken func(string) error) error {
+	return e.chat(ctx, model, msgs, ai.AnswerOpts(), onToken)
+}
+
+func (e *Engine) chat(ctx context.Context, model string, msgs []ai.Message, opts map[string]any, onToken func(string) error) error {
+	if msgs == nil {
+		msgs = []ai.Message{}
+	}
+	mj, err := json.Marshal(msgs)
+	if err != nil {
+		return err
+	}
+	oj, err := json.Marshal(opts)
+	if err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.loadLocked(model); err != nil {
+		return err
+	}
+	var stopped error
+	err = e.Run.Chat(string(mj), string(oj), func(tok string) bool {
+		if ctx.Err() != nil {
+			stopped = ctx.Err()
+			return false
+		}
+		if err := onToken(tok); err != nil {
+			stopped = err
+			return false
+		}
+		return true
+	})
+	if stopped != nil {
+		return stopped
+	}
+	return err
+}
+
+// TopicsWith asks the model to name the articles that would answer a question.
+func (e *Engine) TopicsWith(model string) ai.Topics {
+	return ai.TopicsFrom(func(ctx context.Context, msgs []ai.Message, opts map[string]any, onToken func(string) error) error {
+		return e.chat(ctx, model, msgs, opts, onToken)
+	})
+}

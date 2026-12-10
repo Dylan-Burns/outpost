@@ -22,6 +22,10 @@ type errPermanent struct{ error }
 
 func (e errPermanent) Unwrap() error { return e.error }
 
+// Permanent marks an error that trying again will not fix, so the job fails
+// at once instead of waiting to try again.
+func Permanent(err error) error { return errPermanent{err} }
+
 // IsPermanent reports whether err should not be retried.
 func IsPermanent(err error) bool {
 	var p errPermanent

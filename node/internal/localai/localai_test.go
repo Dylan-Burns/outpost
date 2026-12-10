@@ -1,0 +1,242 @@
+package localai
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/Dylan-Burns/outpost/node/internal/ai"
+	"github.com/Dylan-Burns/outpost/node/internal/catalog"
+	"github.com/Dylan-Burns/outpost/node/internal/jobs"
+)
+
+// fakeRunner stands in for llama.cpp.
+type fakeRunner struct {
+	mu      sync.Mutex
+	loads   []string
+	unloads int
+	chats   []string // messages JSON of each chat
+	opts    []string
+	reply   []string
+}
+
+func (f *fakeRunner) Load(path string, contextTokens int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if contextTokens <= 0 {
+		return errors.New("no context size")
+	}
+	f.loads = append(f.loads, filepath.Base(path))
+	return nil
+}
+
+func (f *fakeRunner) Unload() {
+	f.mu.Lock()
+	f.unloads++
+	f.mu.Unlock()
+}
+
+func (f *fakeRunner) Chat(messagesJSON, optionsJSON string, onToken func(string) bool) error {
+	f.mu.Lock()
+	f.chats = append(f.chats, messagesJSON)
+	f.opts = append(f.opts, optionsJSON)
+	reply := f.reply
+	f.mu.Unlock()
+	for _, t := range reply {
+		if !onToken(t) {
+			return nil
+		}
+	}
+	return nil
+}
+
+// modelFile is the stand-in model file the test server serves.
+var modelFile = []byte(strings.Repeat("GGUF test model bytes. ", 4000))
+
+func setup(t *testing.T, handler http.HandlerFunc) (*Engine, *fakeRunner, string) {
+	t.Helper()
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	sum := sha256.Sum256(modelFile)
+	c := &catalog.Catalog{Items: []catalog.Item{
+		{ID: "model-tiny", Kind: catalog.KindModel, Model: "tiny:1b", URL: srv.URL + "/tiny.gguf", File: "tiny.gguf", SHA256: hex.EncodeToString(sum[:]), Size: 999},
+		{ID: "model-other", Kind: catalog.KindModel, Model: "other:1b", URL: srv.URL + "/tiny.gguf", File: "other.gguf", SHA256: hex.EncodeToString(sum[:])},
+		{ID: "model-ollama-only", Kind: catalog.KindModel, Model: "big:70b"},
+	}}
+	dl := jobs.NewDownloader("test")
+	dl.AllowHTTP = true
+	dir := t.TempDir()
+	r := &fakeRunner{reply: []string{"Hello", " there", "."}}
+	e := &Engine{Dir: filepath.Join(dir, "models"), PartDir: filepath.Join(dir, "downloads"), DL: dl,
+		Catalog: func() *catalog.Catalog { return c }, Run: r, Name: "llama.cpp test"}
+	return e, r, dir
+}
+
+func serveModel(w http.ResponseWriter, r *http.Request) {
+	http.ServeContent(w, r, "tiny.gguf", time0, strings.NewReader(string(modelFile)))
+}
+
+func TestPullVerifies(t *testing.T) {
+	e, _, _ := setup(t, serveModel)
+	ctx := context.Background()
+	if err := e.Pull(ctx, "tiny:1b", nil); err != nil {
+		t.Fatalf("Pull: %v", err)
+	}
+	models, err := e.List(ctx)
+	if err != nil || len(models) != 1 || models[0].Name != "tiny:1b" || models[0].Size != int64(len(modelFile)) {
+		t.Fatalf("List after Pull: %v %v", models, err)
+	}
+
+	// One byte different: refused, and nothing is left that could be loaded.
+	bad := append([]byte(nil), modelFile...)
+	bad[100] ^= 1
+	e2, _, dir := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		http.ServeContent(w, r, "tiny.gguf", time0, strings.NewReader(string(bad)))
+	})
+	err = e2.Pull(ctx, "tiny:1b", nil)
+	if !errors.Is(err, jobs.ErrChecksum) {
+		t.Fatalf("Pull of a changed file: %v, want ErrChecksum", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "models", "tiny.gguf")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a file that failed its checksum was installed")
+	}
+	if models, _ := e2.List(ctx); len(models) != 0 {
+		t.Fatalf("List lists a file that failed its checksum: %v", models)
+	}
+}
+
+func TestPullResumes(t *testing.T) {
+	var ranges []string
+	var mu sync.Mutex
+	var calls atomic.Int32
+	e, _, _ := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		ranges = append(ranges, r.Header.Get("Range"))
+		mu.Unlock()
+		if calls.Add(1) == 1 {
+			// Send half, then drop the connection.
+			w.Header().Set("Content-Length", strconv.Itoa(len(modelFile)))
+			w.WriteHeader(200)
+			w.Write(modelFile[:len(modelFile)/2])
+			w.(http.Flusher).Flush()
+			conn, _, _ := w.(http.Hijacker).Hijack()
+			conn.Close()
+			return
+		}
+		serveModel(w, r)
+	})
+	ctx := context.Background()
+	if err := e.Pull(ctx, "tiny:1b", nil); err == nil {
+		t.Fatal("the first Pull should fail when the connection drops")
+	}
+	if err := e.Pull(ctx, "tiny:1b", nil); err != nil {
+		t.Fatalf("second Pull: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(ranges) != 2 || ranges[1] != "bytes="+strconv.Itoa(len(modelFile)/2)+"-" {
+		t.Fatalf("ranges asked for: %q", ranges)
+	}
+}
+
+func TestPullWithoutAFile(t *testing.T) {
+	e, _, _ := setup(t, serveModel)
+	err := e.Pull(context.Background(), "big:70b", nil)
+	if err == nil || err.Error() != "this model is not available on this device" || !jobs.IsPermanent(err) {
+		t.Fatalf("Pull of a model with no file: %v", err)
+	}
+}
+
+func TestChatLoadsOnce(t *testing.T) {
+	e, r, _ := setup(t, serveModel)
+	ctx := context.Background()
+	for _, m := range []string{"tiny:1b", "other:1b"} {
+		if err := e.Pull(ctx, m, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got strings.Builder
+	msgs := []ai.Message{{Role: "user", Content: "hi"}}
+	for i := 0; i < 2; i++ {
+		got.Reset()
+		if err := e.Chat(ctx, "tiny:1b", msgs, func(s string) error { got.WriteString(s); return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got.String() != "Hello there." {
+		t.Fatalf("answer %q", got.String())
+	}
+	if len(r.loads) != 1 || r.loads[0] != "tiny.gguf" || r.unloads != 0 {
+		t.Fatalf("loads %v unloads %d after two chats with one model", r.loads, r.unloads)
+	}
+	if err := e.Chat(ctx, "other:1b", msgs, func(string) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.loads) != 2 || r.loads[1] != "other.gguf" || r.unloads != 1 {
+		t.Fatalf("loads %v unloads %d after switching model", r.loads, r.unloads)
+	}
+	// The answer is generated with Outpost's answer settings.
+	var opts map[string]any
+	json.Unmarshal([]byte(r.opts[0]), &opts)
+	if opts["temperature"] != 0.2 || opts["num_predict"] != float64(450) || opts["stop"] == nil {
+		t.Fatalf("options passed to the runner: %s", r.opts[0])
+	}
+	var sent []ai.Message
+	json.Unmarshal([]byte(r.chats[0]), &sent)
+	if len(sent) != 1 || sent[0].Content != "hi" {
+		t.Fatalf("messages passed to the runner: %s", r.chats[0])
+	}
+}
+
+func TestChatStopsWhenAsked(t *testing.T) {
+	e, _, _ := setup(t, serveModel)
+	ctx := context.Background()
+	e.Pull(ctx, "tiny:1b", nil)
+	stop := errors.New("the person closed the page")
+	n := 0
+	err := e.Chat(ctx, "tiny:1b", []ai.Message{{Role: "user", Content: "hi"}}, func(string) error { n++; return stop })
+	if !errors.Is(err, stop) || n != 1 {
+		t.Fatalf("Chat returned %v after %d tokens, want the caller's error after 1", err, n)
+	}
+}
+
+func TestChatWithAModelNotDownloaded(t *testing.T) {
+	e, r, _ := setup(t, serveModel)
+	err := e.Chat(context.Background(), "tiny:1b", nil, func(string) error { return nil })
+	if err == nil || len(r.loads) != 0 {
+		t.Fatalf("Chat with no file: err %v, loads %v", err, r.loads)
+	}
+}
+
+func TestDeleteAndVersion(t *testing.T) {
+	e, r, _ := setup(t, serveModel)
+	ctx := context.Background()
+	e.Pull(ctx, "tiny:1b", nil)
+	e.Chat(ctx, "tiny:1b", nil, func(string) error { return nil })
+	if err := e.Delete(ctx, "tiny:1b"); err != nil {
+		t.Fatal(err)
+	}
+	if models, _ := e.List(ctx); len(models) != 0 || r.unloads != 1 {
+		t.Fatalf("after Delete: %v, unloads %d", models, r.unloads)
+	}
+	if v, err := e.Version(ctx); v != "llama.cpp test" || err != nil {
+		t.Fatalf("Version: %q %v", v, err)
+	}
+	e.Run = nil
+	if _, err := e.Version(ctx); err == nil {
+		t.Fatal("Version with no runner should fail, so the assistant shows notes only")
+	}
+}
+
+var _ ai.Engine = (*Engine)(nil)
