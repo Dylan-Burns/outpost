@@ -1,0 +1,9 @@
+# Every file is checked out with the line ends it was committed with, on
+# every system. Git for Windows would otherwise rewrite them, and the signed
+# catalog built into the node would no longer match its signature.
+* text=auto eol=lf
+*.sig -text
+*.png -text
+*.woff2 -text
+*.zim -text
+*.pmtiles -text
