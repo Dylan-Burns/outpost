@@ -40,6 +40,9 @@ func (s *Server) RunPDFIndex(ctx context.Context) {
 		case <-time.After(wait):
 		}
 		wait = 2 * time.Minute
+		// The library's address can change while the node runs (the Apple
+		// app may move it after the app has been in the background).
+		b.Base = s.Kiwix.Base()
 		if !s.Kiwix.Running() {
 			continue
 		}

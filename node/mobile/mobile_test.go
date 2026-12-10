@@ -1,0 +1,203 @@
+package mobile
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fakeHost stands in for the app: it records what the node asks of it.
+type fakeHost struct {
+	mu      sync.Mutex
+	sets    []string
+	starts  []int
+	stops   int
+	lib     net.Listener
+	pdfCall int
+}
+
+func (h *fakeHost) LibrarySetBooks(pathsByLine string) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.sets = append(h.sets, pathsByLine)
+	return "", nil
+}
+
+func (h *fakeHost) LibraryStart(port int) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.starts = append(h.starts, port)
+	ln, err := net.Listen("tcp", "127.0.0.1:"+itoa(port))
+	if err != nil {
+		return err
+	}
+	h.lib = ln
+	go http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "library page") }))
+	return nil
+}
+
+func (h *fakeHost) LibraryStop() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.stops++
+	if h.lib != nil {
+		h.lib.Close()
+		h.lib = nil
+	}
+}
+
+func (h *fakeHost) PDFPages(body []byte) (string, error) {
+	h.mu.Lock()
+	h.pdfCall++
+	h.mu.Unlock()
+	return `["page one"]`, nil
+}
+
+func (h *fakeHost) LLMLoad(string, int) error               { return errors.New("no models in tests") }
+func (h *fakeHost) LLMUnload()                              {}
+func (h *fakeHost) LLMChat(string, string, TokenSink) error { return errors.New("no models in tests") }
+
+func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
+
+func start(t *testing.T) (*Node, *fakeHost, string) {
+	t.Helper()
+	dir := t.TempDir()
+	h := &fakeHost{}
+	n, err := Start(&Config{DataDir: dir, Version: "1.6.0-test", Site: "https://127.0.0.1:1", MemBytes: 6 << 30,
+		DeviceName: "Test iPhone", DeviceKind: "iPhone"}, h)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	t.Cleanup(n.Stop)
+	return n, h, dir
+}
+
+func get(t *testing.T, n *Node, url string) (int, map[string]any, error) {
+	t.Helper()
+	req, _ := http.NewRequest("GET", url, nil)
+	req.Header.Set("Cookie", "outpost_owner="+n.OwnerToken())
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	var m map[string]any
+	json.NewDecoder(resp.Body).Decode(&m)
+	return resp.StatusCode, m, nil
+}
+
+func TestStartServesTheDashboard(t *testing.T) {
+	n, _, _ := start(t)
+	if !strings.HasPrefix(n.DashboardURL(), "http://127.0.0.1:") || !strings.HasPrefix(n.LibraryURL(), "http://127.0.0.1:") {
+		t.Fatalf("URLs %q %q", n.DashboardURL(), n.LibraryURL())
+	}
+	if len(n.OwnerToken()) < 40 || len(n.ReaderToken()) < 40 || n.OwnerToken() == n.ReaderToken() {
+		t.Fatal("the tokens are short or the same")
+	}
+	code, st, err := get(t, n, n.DashboardURL()+"/api/status")
+	if err != nil || code != 200 || st["embedded"] != true || st["signedIn"] != true || st["nodeName"] != "Test iPhone" {
+		t.Fatalf("status: %d %v %v", code, st, err)
+	}
+	// The app's allowance, not the computer's memory, is what the wizard sees.
+	code, sys, _ := get(t, n, n.DashboardURL()+"/api/system")
+	if code != 200 {
+		t.Fatalf("system: %d", code)
+	}
+	if mem := sys["system"].(map[string]any)["memBytes"]; mem != float64(6<<30) {
+		t.Fatalf("memBytes %v, want the configured allowance", mem)
+	}
+}
+
+func TestSuspendResume(t *testing.T) {
+	n, h, _ := start(t)
+	before := n.DashboardURL()
+	n.Suspend()
+	if _, _, err := get(t, n, before+"/api/status"); err == nil {
+		t.Fatal("the dashboard still answers while suspended")
+	}
+	h.mu.Lock()
+	stops := h.stops
+	h.mu.Unlock()
+	if stops == 0 {
+		t.Fatal("the library was not stopped on suspend")
+	}
+	if err := n.Resume(); err != nil {
+		t.Fatal(err)
+	}
+	if n.DashboardURL() != before {
+		t.Fatalf("the address moved from %s to %s although the port was free", before, n.DashboardURL())
+	}
+	if code, _, err := get(t, n, n.DashboardURL()+"/api/status"); err != nil || code != 200 {
+		t.Fatalf("after resume: %d %v", code, err)
+	}
+	waitFor(t, func() bool { h.mu.Lock(); defer h.mu.Unlock(); return len(h.starts) >= 2 }, "the library to start again")
+}
+
+func TestResumeWhenThePortIsTaken(t *testing.T) {
+	n, _, _ := start(t)
+	before := n.DashboardURL()
+	n.Suspend()
+	taker, err := net.Listen("tcp", strings.TrimPrefix(before, "http://"))
+	if err != nil {
+		t.Fatalf("could not take the port: %v", err)
+	}
+	defer taker.Close()
+	if err := n.Resume(); err != nil {
+		t.Fatal(err)
+	}
+	if n.DashboardURL() == before {
+		t.Fatal("the address did not move although the port was taken")
+	}
+	if code, _, err := get(t, n, n.DashboardURL()+"/api/status"); err != nil || code != 200 {
+		t.Fatalf("at the new address: %d %v", code, err)
+	}
+}
+
+func TestLibraryGoesThroughTheHost(t *testing.T) {
+	n, h, _ := start(t)
+	waitFor(t, func() bool { h.mu.Lock(); defer h.mu.Unlock(); return len(h.starts) >= 1 && len(h.sets) >= 1 }, "the library to be set up")
+	// The library origin serves what the app's library engine serves.
+	req, _ := http.NewRequest("GET", n.LibraryURL()+"/", nil)
+	req.Header.Set("Cookie", "outpost_reader="+n.ReaderToken())
+	waitFor(t, func() bool {
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return false
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		return string(b) == "library page"
+	}, "the library page through the node")
+}
+
+func TestStopLetsGo(t *testing.T) {
+	n, h, _ := start(t)
+	url := n.DashboardURL()
+	n.Stop()
+	n.Stop() // twice is harmless
+	if _, _, err := get(t, n, url+"/api/status"); err == nil {
+		t.Fatal("the dashboard answers after Stop")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.lib != nil {
+		t.Fatal("the library is still running after Stop")
+	}
+}
+
+func waitFor(t *testing.T, ok func() bool, what string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}

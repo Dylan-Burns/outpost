@@ -13,7 +13,7 @@ jobs:
         with: { node-version: 22 }
       - run: cd node/web && npm ci && npx tsc --noEmit && node build.mjs
       - run: cd node && go vet ./... && GOOS=windows go vet ./... && GOOS=ios GOARCH=arm64 go build ./internal/... && go test -race -timeout 30m ./...
-      - run: shellcheck -S warning install/install.sh scripts/release.sh
+      - run: shellcheck -S warning install/install.sh scripts/release.sh scripts/build-apple.sh
   # The node's own tests on Windows, where files, paths and services differ,
   # and a check that the Windows installer still reads as PowerShell 5.1.
   node-windows:
@@ -37,6 +37,17 @@ jobs:
             if (Select-String -Path $f -Pattern '[^\x00-\x7F]') { Write-Host "$f has characters outside ASCII"; $failed = $true }
           }
           if ($failed) { exit 1 }
+  # The node as a library for the Apple app (its own Go module).
+  mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with: { go-version-file: node/mobile/go.mod }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - run: cd node/web && npm ci && node build.mjs
+      - run: cd node/mobile && go vet ./... && go test -race ./...
   site:
     runs-on: ubuntu-latest
     steps:

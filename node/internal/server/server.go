@@ -462,13 +462,36 @@ func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 
 // Serve runs the dashboard and library servers until ctx ends.
 func (s *Server) Serve(ctx context.Context, dashAddr, libAddr string) error {
+	dash, err := net.Listen("tcp", listenAddr(dashAddr))
+	if err != nil {
+		return err
+	}
+	lib, err := net.Listen("tcp", listenAddr(libAddr))
+	if err != nil {
+		dash.Close()
+		return err
+	}
+	return s.ServeOn(ctx, dash, lib)
+}
+
+// listenAddr is what http.Server.ListenAndServe listens on for addr.
+func listenAddr(addr string) string {
+	if addr == "" {
+		return ":http"
+	}
+	return addr
+}
+
+// ServeOn runs the dashboard and library servers on the given listeners
+// until ctx ends, and closes them.
+func (s *Server) ServeOn(ctx context.Context, dashLn, libLn net.Listener) error {
 	// ReadTimeout bounds slow uploads; there is no write timeout because map
 	// files and assistant answers stream for a long time.
-	dash := &http.Server{Addr: dashAddr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
-	lib := &http.Server{Addr: libAddr, Handler: s.LibraryHandler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
+	dash := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
+	lib := &http.Server{Handler: s.LibraryHandler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
 	errc := make(chan error, 2)
-	go func() { errc <- dash.ListenAndServe() }()
-	go func() { errc <- lib.ListenAndServe() }()
+	go func() { errc <- dash.Serve(dashLn) }()
+	go func() { errc <- lib.Serve(libLn) }()
 	select {
 	case <-ctx.Done():
 	case err := <-errc:
