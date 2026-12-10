@@ -352,10 +352,18 @@ try {
     $out = $p.StandardOutput.ReadToEndAsync()
     $err = $p.StandardError.ReadToEndAsync()
     $bytes = [System.IO.File]::ReadAllBytes($File)
-    try { $p.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length) } catch { }
-    try { $p.StandardInput.Close() } catch { }
+    # The bytes go down the pipe itself and the pipe is closed directly. The
+    # text writer .NET wraps around it can add a byte-order mark of its own
+    # when it is closed, which would no longer be the file that was signed.
+    $pipe = $p.StandardInput.BaseStream
+    try { $pipe.Write($bytes, 0, $bytes.Length); $pipe.Flush() } catch { }
+    try { $pipe.Close() } catch { }
     $p.WaitForExit()
-    $null = $out.Result; $null = $err.Result
+    $null = $out.Result
+    if ($p.ExitCode -ne 0) {
+      $said = ([string]$err.Result).Trim()
+      if ($said) { Note "ssh-keygen: $said" }
+    }
     return ($p.ExitCode -eq 0)
   }
 
