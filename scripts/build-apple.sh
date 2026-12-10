@@ -2,6 +2,9 @@
 # Build what the Apple app needs, then generate its Xcode project:
 #   scripts/build-apple.sh            the node and the frameworks, then app/Outpost.xcodeproj
 #   scripts/build-apple.sh --project  only the Xcode project (after editing app/project.yml)
+# Set OUTPOST_TEAM to the Apple Developer team ID to sign for devices and the
+# App Store; without it the app is signed to run on this computer and in the
+# simulator only.
 # Needs Go, Node, Xcode and XcodeGen (brew install xcodegen). Downloads are
 # checked against scripts/apple-pins.sh and kept in app/build/downloads.
 set -euo pipefail
@@ -18,6 +21,13 @@ export PATH="$PATH:$GOBIN_DIR"
 project() {
   [ -f "$APP/project.yml" ] || { echo "==> no app/project.yml yet; skipping the Xcode project"; return 0; }
   command -v xcodegen >/dev/null 2>&1 || { echo "XcodeGen is needed: brew install xcodegen" >&2; exit 1; }
+  mkdir -p "$APP/build"
+  if [ -n "${OUTPOST_TEAM:-}" ]; then
+    printf 'CODE_SIGN_STYLE = Automatic\nDEVELOPMENT_TEAM = %s\n' "$OUTPOST_TEAM" > "$APP/build/Signing.xcconfig"
+  else
+    # No Apple Developer team yet: sign to run on this computer only.
+    printf 'CODE_SIGN_STYLE = Manual\nCODE_SIGN_IDENTITY = -\nDEVELOPMENT_TEAM =\nPROVISIONING_PROFILE_SPECIFIER =\n' > "$APP/build/Signing.xcconfig"
+  fi
   (cd "$APP" && OUTPOST_VERSION="$VERSION" xcodegen generate --quiet)
   echo "==> $APP/Outpost.xcodeproj (version $VERSION)"
 }
