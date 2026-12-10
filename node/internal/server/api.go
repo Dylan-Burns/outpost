@@ -460,7 +460,7 @@ func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 	for _, in := range installed {
 		used += in.Size
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"catalog":   c,
 		"selection": sel,
 		"apps":      apps,
@@ -468,7 +468,12 @@ func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 		"outdated":  nonNil(s.Jobs.Outdated()),
 		"disk":      map[string]any{"free": free, "total": total, "used": used, "partial": s.Jobs.PartialBytes()},
 		"system":    sysinfo.Collect(),
-	})
+	}
+	if s.embedded() {
+		// A first selection that fits the space and memory this device has.
+		resp["pocket"] = catalog.Pocket(c, int64(free), sysinfo.Collect().MemBytes)
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 type selectionReq struct {

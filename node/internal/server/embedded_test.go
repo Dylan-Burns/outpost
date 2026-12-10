@@ -123,3 +123,17 @@ func TestTokensIgnoredOnAComputer(t *testing.T) {
 		t.Fatalf("GET /api/system with an owner cookie on a computer: %d, want 401", code)
 	}
 }
+
+func TestCatalogOffersAPocketSelectionInTheApp(t *testing.T) {
+	e := embeddedEnv(t)
+	code, body := e.do("GET", "/api/catalog", "", cookie(ownerCookie, testOwner))
+	pocket, ok := body["pocket"].(map[string]any)
+	if code != 200 || !ok || pocket["tiers"] == nil || pocket["extra"] == nil {
+		t.Fatalf("GET /api/catalog in the app: %d pocket=%v", code, body["pocket"])
+	}
+	c := newEnv(t)
+	c.claim()
+	if _, body := c.do("GET", "/api/catalog", "", nil); body["pocket"] != nil {
+		t.Fatal("a node on a computer offered a pocket selection")
+	}
+}
