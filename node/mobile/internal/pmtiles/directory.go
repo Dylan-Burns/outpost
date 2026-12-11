@@ -322,52 +322,89 @@ func SerializeEntries(entries []EntryV3, compression Compression) []byte {
 	return b.Bytes()
 }
 
-func DeserializeEntries(data *bytes.Buffer, compression Compression) []EntryV3 {
+// DeserializeEntries reads a directory. A map server's bytes are not
+// trusted: a count the data cannot hold, a short read or an unknown
+// compression is an error, never a panic or a huge allocation (Outpost).
+func DeserializeEntries(data *bytes.Buffer, compression Compression) ([]EntryV3, error) {
 	var reader io.Reader
 
 	if compression == NoCompression {
 		reader = data
 	} else if compression == Gzip {
-		reader, _ = gzip.NewReader(data)
+		gz, err := gzip.NewReader(data)
+		if err != nil {
+			return nil, fmt.Errorf("map directory: %w", err)
+		}
+		reader = io.LimitReader(gz, maxDirectoryBytes)
 	} else {
-		panic("Compression not supported")
+		return nil, fmt.Errorf("map directory: compression %d is not supported", compression)
 	}
 	byteReader := bufio.NewReader(reader)
 
-	numEntries, _ := binary.ReadUvarint(byteReader)
-
-	// Preallocate the entries slice to the known count so the append loops below
-	// do not repeatedly reallocate and copy the backing array as it grows.
+	numEntries, err := binary.ReadUvarint(byteReader)
+	if err != nil {
+		return nil, fmt.Errorf("map directory: %w", err)
+	}
+	// Each entry takes at least four bytes, so no honest directory claims
+	// more entries than a quarter of the largest directory.
+	if numEntries > maxDirectoryBytes/4 {
+		return nil, fmt.Errorf("map directory claims %d entries", numEntries)
+	}
 	entries := make([]EntryV3, 0, numEntries)
 
+	read := func() (uint64, error) {
+		v, err := binary.ReadUvarint(byteReader)
+		if err != nil {
+			return 0, fmt.Errorf("map directory is cut short: %w", err)
+		}
+		return v, nil
+	}
 	lastID := uint64(0)
 	for i := uint64(0); i < numEntries; i++ {
-		tmp, _ := binary.ReadUvarint(byteReader)
+		tmp, err := read()
+		if err != nil {
+			return nil, err
+		}
 		entries = append(entries, EntryV3{lastID + tmp, 0, 0, 0})
 		lastID = lastID + tmp
 	}
 
 	for i := uint64(0); i < numEntries; i++ {
-		runLength, _ := binary.ReadUvarint(byteReader)
+		runLength, err := read()
+		if err != nil {
+			return nil, err
+		}
 		entries[i].RunLength = uint32(runLength)
 	}
 
 	for i := uint64(0); i < numEntries; i++ {
-		length, _ := binary.ReadUvarint(byteReader)
+		length, err := read()
+		if err != nil {
+			return nil, err
+		}
 		entries[i].Length = uint32(length)
 	}
 
 	for i := uint64(0); i < numEntries; i++ {
-		tmp, _ := binary.ReadUvarint(byteReader)
+		tmp, err := read()
+		if err != nil {
+			return nil, err
+		}
 		if i > 0 && tmp == 0 {
 			entries[i].Offset = entries[i-1].Offset + uint64(entries[i-1].Length)
+		} else if tmp == 0 {
+			return nil, fmt.Errorf("map directory: the first entry has no offset")
 		} else {
 			entries[i].Offset = tmp - 1
 		}
 	}
 
-	return entries
+	return entries, nil
 }
+
+// maxDirectoryBytes bounds one directory, root or leaf, as read and as
+// unpacked. Protomaps' planet builds use well under a megabyte (Outpost).
+const maxDirectoryBytes = 64 << 20
 
 func FindTile(entries []EntryV3, tileID uint64) (EntryV3, bool) {
 	m := 0
@@ -531,7 +568,10 @@ func IterateEntries(header HeaderV3, fetch func(uint64, uint64) ([]byte, error),
 			return err
 		}
 
-		directory := DeserializeEntries(bytes.NewBuffer(data), header.InternalCompression)
+		directory, err := DeserializeEntries(bytes.NewBuffer(data), header.InternalCompression)
+		if err != nil {
+			return err
+		}
 		for _, entry := range directory {
 			if entry.RunLength > 0 {
 				operation(entry)

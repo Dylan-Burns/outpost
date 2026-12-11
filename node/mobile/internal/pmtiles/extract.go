@@ -275,13 +275,22 @@ func Extract(ctx context.Context, logger *log.Logger, bucketURL string, key stri
 	if err != nil {
 		return fmt.Errorf("Failed to create range reader for %s, %w", key, err)
 	}
-	b, err := io.ReadAll(r)
+	b, err := io.ReadAll(io.LimitReader(r, HeaderV3LenBytes))
+	r.Close()
 	if err != nil {
 		return err
 	}
-	r.Close()
+	if len(b) < HeaderV3LenBytes {
+		return fmt.Errorf("%s is too short to be a map archive", key)
+	}
 
 	header, err := DeserializeHeader(b[0:HeaderV3LenBytes])
+	if err != nil {
+		return err
+	}
+	if header.RootLength > maxDirectoryBytes || header.MetadataLength > maxDirectoryBytes {
+		return fmt.Errorf("%s has a directory or metadata too large to be honest", key)
+	}
 
 	if !header.Clustered {
 		return fmt.Errorf("source archive must be clustered for extracts")
@@ -379,12 +388,15 @@ func Extract(ctx context.Context, logger *log.Logger, bucketURL string, key stri
 		return err
 	}
 	defer rootReader.Close()
-	rootBytes, err := io.ReadAll(rootReader)
+	rootBytes, err := io.ReadAll(io.LimitReader(rootReader, int64(dirLength)))
 	if err != nil {
 		return err
 	}
 
-	rootDir := DeserializeEntries(bytes.NewBuffer(rootBytes), header.InternalCompression)
+	rootDir, err := DeserializeEntries(bytes.NewBuffer(rootBytes), header.InternalCompression)
+	if err != nil {
+		return err
+	}
 
 	tileEntries, leaves := RelevantEntries(relevantSet, uint8(maxzoom), rootDir)
 
@@ -412,16 +424,22 @@ func Extract(ctx context.Context, logger *log.Logger, bucketURL string, key stri
 
 		for _, cd := range or.CopyDiscards {
 
+			if cd.Wanted > maxDirectoryBytes {
+				return fmt.Errorf("a map leaf directory of %d bytes is too large", cd.Wanted)
+			}
 			leafBytes := make([]byte, cd.Wanted)
 			_, err := io.ReadFull(chunkReader, leafBytes)
 			if err != nil {
 				return err
 			}
-			leafdir := DeserializeEntries(bytes.NewBuffer(leafBytes), header.InternalCompression)
+			leafdir, err := DeserializeEntries(bytes.NewBuffer(leafBytes), header.InternalCompression)
+			if err != nil {
+				return err
+			}
 			newEntries, newLeaves := RelevantEntries(relevantSet, uint8(maxzoom), leafdir)
 
 			if len(newLeaves) > 0 {
-				panic("This doesn't support leaf level 2+.")
+				return fmt.Errorf("map archives with leaf directories two levels deep are not supported")
 			}
 			tileEntries = append(tileEntries, newEntries...)
 
@@ -508,7 +526,7 @@ func Extract(ctx context.Context, logger *log.Logger, bucketURL string, key stri
 		if err != nil {
 			return err
 		}
-		metadataBytes, err := io.ReadAll(metadataReader)
+		metadataBytes, err := io.ReadAll(io.LimitReader(metadataReader, int64(header.MetadataLength)))
 		defer metadataReader.Close()
 		if err != nil {
 			return err

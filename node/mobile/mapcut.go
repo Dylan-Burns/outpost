@@ -3,6 +3,7 @@ package mobile
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -19,7 +20,14 @@ func cutMap(client *http.Client) maps.Extractor {
 	if client != nil {
 		pmtiles.Client = client
 	}
-	return func(ctx context.Context, build, geometry string, maxzoom int, out string) error {
+	return func(ctx context.Context, build, geometry string, maxzoom int, out string) (err error) {
+		// The cutter is another project's code, reading a map server's bytes.
+		// In the app a panic would end the whole app; it ends this map.
+		defer func() {
+			if p := recover(); p != nil {
+				err = fmt.Errorf("the map could not be cut: %v", p)
+			}
+		}()
 		i := strings.LastIndexByte(build, '/')
 		if i < 0 || !strings.HasPrefix(build, "http") {
 			return errors.New("the map build must be a web address")

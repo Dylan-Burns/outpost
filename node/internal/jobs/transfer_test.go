@@ -104,3 +104,40 @@ func TestResumeDataIsCleared(t *testing.T) {
 		}
 	}
 }
+
+// A server that sends more than a file can be is stopped while the app's
+// transfer runs, not after it has filled the disk (security review).
+func TestTransferIsStoppedOnceItPassesItsLimit(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		size, max int64
+	}{{"catalog size", 1000, 0}, {"limit", 0, 1000}} {
+		part := filepath.Join(t.TempDir(), "x.part")
+		d := NewDownloader("t")
+		var sent int64
+		d.Transfer = func(ctx context.Context, _, _ string, _ int64, p Progress) error {
+			for sent = 0; sent < 1_000_000; sent += 100 {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				p(sent, 0)
+			}
+			return nil
+		}
+		var err error
+		if c.max > 0 {
+			err = d.FetchUpTo(context.Background(), "https://example.org/x", part, "", c.max, nil)
+		} else {
+			err = d.Fetch(context.Background(), "https://example.org/x", part, "", c.size, nil)
+		}
+		if err == nil || !strings.Contains(err.Error(), "more data") {
+			t.Errorf("%s: got %v", c.name, err)
+		}
+		if sent > 2000 {
+			t.Errorf("%s: the transfer ran on to %d bytes", c.name, sent)
+		}
+		if _, err := os.Stat(part); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s: the partial file was kept", c.name)
+		}
+	}
+}

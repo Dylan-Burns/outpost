@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -383,7 +384,36 @@ func (d *Downloader) fetchByTransfer(ctx context.Context, url, partPath, wantSHA
 		}
 		os.Remove(partPath)
 	}
-	if err := d.Transfer(ctx, url, partPath, size, progress); err != nil {
+	// The system's transfer is watched as it runs: one that passes what the
+	// file can be is stopped then, not after it has filled the disk.
+	limit, why := size, "the server sent more data than the catalog lists"
+	if max > 0 && (limit <= 0 || max < limit) {
+		limit, why = max, "the server sent more data than the file can be"
+	}
+	tctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var over atomic.Bool
+	watch := func(done, total int64) {
+		if limit > 0 && done > limit {
+			if over.CompareAndSwap(false, true) {
+				cancel()
+			}
+			return
+		}
+		if progress != nil {
+			progress(done, total)
+		}
+	}
+	if err := d.Transfer(tctx, url, partPath, size, watch); err != nil || over.Load() {
+		if over.Load() {
+			if d.Discard != nil {
+				d.Discard(partPath)
+			}
+			os.Remove(partPath)
+			os.Remove(partPath + ".resume")
+			os.Remove(partPath + ".resume-url")
+			return errPermanent{errors.New(why)}
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
