@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -71,5 +72,24 @@ func TestAShortArchiveIsAnErrorNotAPanic(t *testing.T) {
 	err := Extract(context.Background(), log.New(io.Discard, "", 0), srv.URL, "x.pmtiles", -1, 5, "", "0,0,1,1", out, 1, 0.05, false)
 	if err == nil {
 		t.Error("a 7-byte archive was accepted")
+	}
+}
+
+// A count under the limit still must not reserve memory for entries the
+// data does not hold (second review).
+func TestAClaimedCountReservesNothingUpFront(t *testing.T) {
+	var b bytes.Buffer
+	tmp := make([]byte, binary.MaxVarintLen64)
+	b.Write(tmp[:binary.PutUvarint(tmp, maxDirectoryBytes/4)])
+	b.Write([]byte{1, 2, 3})
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := DeserializeEntries(&b, NoCompression)
+	runtime.ReadMemStats(&after)
+	if err == nil {
+		t.Error("a directory that cannot hold its entries was accepted")
+	}
+	if grew := after.TotalAlloc - before.TotalAlloc; grew > 4<<20 {
+		t.Errorf("reserved %d MB for a 13-byte directory", grew>>20)
 	}
 }

@@ -328,6 +328,7 @@ func SerializeEntries(entries []EntryV3, compression Compression) []byte {
 func DeserializeEntries(data *bytes.Buffer, compression Compression) ([]EntryV3, error) {
 	var reader io.Reader
 
+	available := uint64(data.Len())
 	if compression == NoCompression {
 		reader = data
 	} else if compression == Gzip {
@@ -347,10 +348,11 @@ func DeserializeEntries(data *bytes.Buffer, compression Compression) ([]EntryV3,
 	}
 	// Each entry takes at least four bytes, so no honest directory claims
 	// more entries than a quarter of the largest directory.
-	if numEntries > maxDirectoryBytes/4 {
+	if numEntries > maxDirectoryBytes/4 || (compression == NoCompression && numEntries > available/4) {
 		return nil, fmt.Errorf("map directory claims %d entries", numEntries)
 	}
-	entries := make([]EntryV3, 0, numEntries)
+	// Room is made as entries are really read, not for what is claimed.
+	entries := make([]EntryV3, 0, min(numEntries, 1024))
 
 	read := func() (uint64, error) {
 		v, err := binary.ReadUvarint(byteReader)
@@ -404,7 +406,11 @@ func DeserializeEntries(data *bytes.Buffer, compression Compression) ([]EntryV3,
 
 // maxDirectoryBytes bounds one directory, root or leaf, as read and as
 // unpacked. Protomaps' planet builds use well under a megabyte (Outpost).
-const maxDirectoryBytes = 64 << 20
+// All the leaf directories one cut reads come to at most maxLeafBytes.
+const (
+	maxDirectoryBytes = 16 << 20
+	maxLeafBytes      = 256 << 20
+)
 
 func FindTile(entries []EntryV3, tileID uint64) (EntryV3, bool) {
 	m := 0

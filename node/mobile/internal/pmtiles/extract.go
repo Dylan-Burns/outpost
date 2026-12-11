@@ -411,6 +411,10 @@ func Extract(ctx context.Context, logger *log.Logger, bucketURL string, key stri
 	numOverfetchLeaves := overfetchLeaves.Len()
 	logger.Printf("fetching %d dirs, %d chunks, %d requests\n", len(leaves), len(leafRanges), overfetchLeaves.Len())
 
+	// What one cut may read and collect, whatever the archive claims: the
+	// leaves together, and no more tile entries than the region has tiles.
+	var leafTotal uint64
+	maxEntries := relevantSet.GetCardinality()
 	for {
 		if overfetchLeaves.Len() == 0 {
 			break
@@ -424,8 +428,9 @@ func Extract(ctx context.Context, logger *log.Logger, bucketURL string, key stri
 
 		for _, cd := range or.CopyDiscards {
 
-			if cd.Wanted > maxDirectoryBytes {
-				return fmt.Errorf("a map leaf directory of %d bytes is too large", cd.Wanted)
+			leafTotal += cd.Wanted
+			if cd.Wanted > maxDirectoryBytes || leafTotal > maxLeafBytes {
+				return fmt.Errorf("the map's leaf directories are too large (%d bytes)", leafTotal)
 			}
 			leafBytes := make([]byte, cd.Wanted)
 			_, err := io.ReadFull(chunkReader, leafBytes)
@@ -442,6 +447,9 @@ func Extract(ctx context.Context, logger *log.Logger, bucketURL string, key stri
 				return fmt.Errorf("map archives with leaf directories two levels deep are not supported")
 			}
 			tileEntries = append(tileEntries, newEntries...)
+			if uint64(len(tileEntries)) > maxEntries {
+				return fmt.Errorf("the map lists more tiles than its region holds")
+			}
 
 			_, err = io.CopyN(io.Discard, chunkReader, int64(cd.Discard))
 			if err != nil {
