@@ -51,7 +51,13 @@ to tell me (or do) to clear it. Tick the box when it is done.
 - [ ] **B8. Let codesign use the new Apple Distribution key (one click, needs your Mac password).** Overnight I made
   an Apple Distribution certificate for your team (`844WWRMG4W`, through the App Store Connect API, since your
   key's role cannot use Xcode's cloud signing) and an App Store profile ("Outpost App Store (iOS)"), and put the
-  certificate and its key in your login keychain. An export of the release build is waiting on a macOS dialog:
+  certificate and its key in your login keychain, and likewise a Mac Installer Distribution certificate
+  (`266FJVLKD8`) and a Mac App Store profile ("Outpost App Store (Mac)"). `scripts/release-apple.sh` now signs
+  its exports with these by hand. An export of the release build is waiting on a macOS dialog:
   "codesign wants to sign using key … in your keychain". Enter your Mac password and click **Always Allow**; the
   export then finishes by itself, and later releases will not ask again.
+- [ ] **B9. Mac screenshots (unlock the Mac).** The Mac's screen locked overnight, and a Mac app under test
+  cannot start while it is locked, so the Mac App Store screenshots (2880×1800) are not made yet. The Mac suite
+  itself passed (66 tests) before it locked. Once it is unlocked I make them with `ScreenshotSetupTests`, as
+  for the iPhone and iPad.
 
