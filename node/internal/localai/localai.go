@@ -212,6 +212,10 @@ func (e *Engine) Delete(_ context.Context, name string) error {
 	return nil
 }
 
+// OneModelAtATime reports that the engine holds one model in memory: the
+// assistant names topics with the model that answers.
+func (e *Engine) OneModelAtATime() bool { return true }
+
 // Warm loads a model so the first question does not wait for it.
 func (e *Engine) Warm(_ context.Context, model string) error {
 	e.mu.Lock()

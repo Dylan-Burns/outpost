@@ -466,3 +466,10 @@ func TestUnloadInterruptsTheRunner(t *testing.T) {
 		t.Fatal("UnloadFor waited for the prompt to be read in")
 	}
 }
+
+func TestOneModelAtATime(t *testing.T) {
+	var e any = &Engine{}
+	if o, ok := e.(interface{ OneModelAtATime() bool }); !ok || !o.OneModelAtATime() {
+		t.Fatal("the device engine does not say it holds one model at a time")
+	}
+}

@@ -213,7 +213,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		// The smallest model names the topics, whichever model answers: it
 		// is the quickest, and a larger model is no surer to name them well
 		// (Llama 3.2 3B refused to name any for some emergencies).
-		sources = s.gatherSources(ctx, q, models[0].Model)
+		sources = s.gatherSources(ctx, q, s.topicsModel(model.Model, models[0].Model))
 	}
 	// A health question that no note matches gets the "when to get help
 	// now" card on the page, above the model's answer. The model does not
@@ -274,4 +274,14 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 // gatherSources searches the library and returns up to four passages.
 func (s *Server) gatherSources(ctx context.Context, q, model string) []ai.Source {
 	return ai.Retrieve(ctx, retrieval.Kiwix{M: s.Kiwix, PDF: s.pdf.Load()}, q, s.AI.TopicsWith(model))
+}
+
+// topicsModel is the model that names a question's topics: the smallest,
+// except where the engine holds one model at a time (the Apple app), where
+// loading a second model for every question would cost more than it saves.
+func (s *Server) topicsModel(answering, smallest string) string {
+	if e, ok := s.AI.(interface{ OneModelAtATime() bool }); ok && e.OneModelAtATime() {
+		return answering
+	}
+	return smallest
 }
