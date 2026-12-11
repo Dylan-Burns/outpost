@@ -512,7 +512,7 @@ export function Settings({ status, refresh }: { status: Status; refresh: () => v
             <tr><td>{app ? "Assistant" : "AI program"}</td><td>{status.aiAvailable ? (app ? status.aiVersion : `Ollama ${status.aiVersion}`) : app ? "cannot run on this device" : "not installed"}</td></tr>
           </tbody></table>
           {app ? (
-            <p class="small muted" style={{ marginTop: "0.8rem" }}>Outpost is updated from the App Store. Updates keep everything you downloaded and all your settings.</p>
+            <p class="small muted" style={{ marginTop: "0.8rem" }}>Outpost is updated from the App Store. Updates keep everything you downloaded and all your settings. <a href="outpost-app:licences">Licences</a></p>
           ) : (
             <>
               <p class={`small ${update ? "alert ok" : "muted"}`} style={{ marginTop: "0.8rem" }}>

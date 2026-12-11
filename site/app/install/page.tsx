@@ -65,6 +65,7 @@ export default function Install() {
               <li><a href="#run">2. Paste one line</a></li>
               <li><a href="#claim">3. Choose your content</a></li>
               <li><a href="#offline">4. Go offline</a></li>
+              <li><a href="#app">iPhone, iPad and Mac app</a></li>
               <li><a href="#windows">Windows PCs</a></li>
               <li><a href="#update">Update or remove</a></li>
               <li><a href="#trouble">If something goes wrong</a></li>
@@ -226,6 +227,17 @@ export default function Install() {
               <strong>Keep the computer awake.</strong> A sleeping computer cannot answer. On a Mac, open System Settings and turn off automatic
               sleep (under Energy on a desktop Mac, or Battery then Options on a laptop). On a Linux desktop, turn off automatic suspend in the
               power settings.
+            </p>
+
+            <h2 id="app">iPhone, iPad and Mac app</h2>
+            <p>
+              An app is coming that makes an iPhone, an iPad or a Mac the Outpost itself, with no other computer: it downloads the library, the
+              maps and the assistant onto the device, and works with no internet afterwards. The same setup steps appear in the app, without
+              Terminal, passwords or setup codes. It is being tested now; this page will link to it in the App Store when it is there.
+            </p>
+            <p>
+              Until then, an iPhone or iPad can use an Outpost on a computer, as above: open its address in Safari, then{" "}
+              <strong>Add to Home Screen</strong>.
             </p>
 
             <h2 id="windows">Windows PCs</h2>

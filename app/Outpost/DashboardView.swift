@@ -14,6 +14,8 @@ struct DashboardView: View {
     @State private var choosingZIM = false
     @State private var webView: WKWebView?
     @State private var finding = false
+    @State private var showingLicences = false
+    @State private var showingNotice = FirstRunNotice.shouldShow() && !Device.underTest
 
     private var placement: ReaderPlacement {
         #if os(macOS)
@@ -38,6 +40,8 @@ struct DashboardView: View {
             }
         }
         .animation(.default, value: reading)
+        .sheet(isPresented: $showingLicences) { LicencesView() }
+        .sheet(isPresented: $showingNotice) { FirstRunNotice { showingNotice = false } }
         .fileImporter(isPresented: $choosingZIM, allowedContentTypes: [.zim], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result {
                 Task { for url in urls { await node.open(url) } }
@@ -106,6 +110,8 @@ struct DashboardView: View {
         switch action {
         case "add-zim":
             choosingZIM = true
+        case "licences":
+            showingLicences = true
         case "show-data":
             #if os(macOS)
             NSWorkspace.shared.activateFileViewerSelecting([node.dataDir])

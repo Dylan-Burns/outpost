@@ -24,6 +24,15 @@ checksummed one; a way out of the service account; a script in an archive reachi
 
 The design is described under "Security" in the README and at https://projectoutpost.org/docs#security.
 
+## The Apple app
+
+Inside the app the node listens only on 127.0.0.1, and there is no password: the person holding the device is
+the owner. The app makes two random tokens each time it starts and gives each to one of its web views as a
+cookie: the owner's to the dashboard, a reader's to the view that shows archive pages, which run their own
+scripts. Without the owner's token every address but `/api/status` answers 401, so another app on the device
+that finds the port gets nothing; the reader's token opens the library and nothing else. A debug build can be
+pointed at a test catalog signed with another key (the end-to-end tests); a release build never can.
+
 ## Supported versions
 
 Only the newest release gets fixes. A node offers the update in its dashboard.

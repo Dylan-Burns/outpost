@@ -20,7 +20,11 @@ irm https://projectoutpost.org/install.ps1 | iex
 ```
 
 Any device with a browser can use a running node. On an iPhone or iPad it can be added to the Home Screen
-from Safari and then opens like an app; iOS cannot host a node.
+from Safari and then opens like an app.
+
+An app for iPhone, iPad and Mac (`app/`, in testing) makes the device itself the Outpost, with no other computer:
+the node runs inside the app, with Kiwix's library engine, the map cutter and llama.cpp built in. See
+`app/README.md` and `docs/plans/2026-12-10-apple-app.md`.
 
 ## Layout
 

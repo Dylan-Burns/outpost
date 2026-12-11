@@ -60,6 +60,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <Link href="/catalog">Content catalog</Link>
                 <Link href="/install">Install guide</Link>
                 <Link href="/docs">Help and answers</Link>
+                <Link href="/support">Support</Link>
+                <Link href="/privacy">Privacy</Link>
                 <Link href="/docs#security">Security</Link>
                 <a href={REPO} rel="noopener">Source code</a>
               </nav>
