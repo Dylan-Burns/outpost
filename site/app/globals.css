@@ -149,6 +149,8 @@ section > .wrap { padding-block: var(--sec); }
 /* In the hero the line that introduces the command is the command's own
    title strip. */
 .hero-actions .hero-or { max-width: none; margin-bottom: 0; padding: 0.5rem 1.1rem; border: 1px solid var(--fg); border-bottom: 0; background: var(--bg); color: var(--text); text-align: left; }
+.hero-also { width: fit-content; max-width: 100%; margin: 0.6rem 0 0; padding: 0.3rem 0.5rem; font-size: 0.82rem; line-height: 1.45; color: var(--dim); background: var(--bg); }
+.hero-also a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
   /* The one staged moment: the headline is released line by line while the
      globe rises behind it. */

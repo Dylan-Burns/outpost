@@ -37,6 +37,14 @@ export default function Home() {
               <div className="hero-actions">
                 <p className="hero-or">To install, paste this line into Terminal on a Mac or a Linux PC:</p>
                 <CopyCommand command={INSTALL} />
+                <p className="hero-also">
+                  {windows ? (
+                    <>
+                      On Windows, one line in PowerShell: <Link href="/install#windows">see how</Link>.{" "}
+                    </>
+                  ) : null}
+                  On iPhone and iPad, the <Link href="/install#app">Outpost app</Link> is in beta, coming to the App Store.
+                </p>
               </div>
             </div>
           </div>
@@ -52,8 +60,8 @@ export default function Home() {
             <div>
               <dt>Runs on</dt>
               <dd>
-                {windows ? "Mac, Linux, Windows" : "Mac + Linux"}
-                <small>A spare computer you own</small>
+                Mac, PC, iPhone
+                <small>{windows ? "Windows + Linux PCs. iPad too, app in beta" : "Linux PCs. iPad too, app in beta"}</small>
               </dd>
             </div>
             <div>
@@ -254,8 +262,8 @@ export default function Home() {
           <div className="sec-head">
             <h2>Bring your own computer</h2>
             <p>
-              There is nothing to buy from us. Outpost runs on a Mac, or on a PC running Linux, a free system. How much you can keep depends on the
-              disk and memory you bring.
+              There is nothing to buy from us. Outpost runs on a Mac, {windows ? "a Windows PC, " : ""}or a PC running Linux, a free system,
+              and the app puts it on an iPhone or iPad. How much you can keep depends on the disk and memory you bring.
             </p>
           </div>
           <table className="hw">
@@ -303,6 +311,11 @@ export default function Home() {
                 <Link href="/install#windows">install guide</Link> shows how.
               </p>
             )}
+            <p>
+              <strong>Only have an iPhone or iPad?</strong> The Outpost app makes the phone or tablet the Outpost itself, with no other
+              computer: it downloads the library, maps and an AI model sized to the device, and works with no signal. It is in beta and coming
+              to the App Store; the <Link href="/install#app">install guide</Link> will link to it.
+            </p>
             <p>
               <strong>Power cuts?</strong> A small solar panel and battery keep a mini PC (15–35 W) running. Add a Wi-Fi router and everyone
               nearby can connect.
@@ -405,7 +418,10 @@ export default function Home() {
       <section className="cta paper">
         <div className="wrap">
           <h2>Start with the computer in your closet</h2>
-          <p className="lede">A Mac or a Linux PC, about ten minutes of your time, and nothing to pay. The guide walks you through every step.</p>
+          <p className="lede">
+            A Mac, {windows ? "a Windows or Linux PC" : "a Linux PC"}, about ten minutes of your time, and nothing to pay. The guide walks you
+            through every step.
+          </p>
           <div className="row">
             <Link href="/install" className="btn">
               Open the install guide
