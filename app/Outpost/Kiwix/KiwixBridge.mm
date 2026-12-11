@@ -12,6 +12,15 @@
 
 static NSString *const KiwixErrorDomain = @"org.projectoutpost.kiwix";
 
+/// The file-system form of a path, or false when it has none (an embedded
+/// NUL, say): -fileSystemRepresentation would raise.
+static bool FileName(NSString *path, std::string &out) {
+    char buffer[PATH_MAX];
+    if (![path getFileSystemRepresentation:buffer maxLength:sizeof buffer]) return false;
+    out = buffer;
+    return true;
+}
+
 static NSError *KiwixError(NSString *message) {
     return [NSError errorWithDomain:KiwixErrorDomain code:1 userInfo:@{NSLocalizedDescriptionKey: message}];
 }
@@ -42,7 +51,8 @@ static NSError *KiwixError(NSString *message) {
     NSMutableArray<NSString *> *failed = [NSMutableArray array];
     std::map<std::string, bool> wanted;
     for (NSString *path in paths) {
-        wanted[std::string(path.fileSystemRepresentation)] = true;
+        std::string p;
+        if (FileName(path, p)) wanted[p] = true;
     }
     // Take away the archives no longer listed.
     for (auto it = _idByPath.begin(); it != _idByPath.end();) {
@@ -56,7 +66,11 @@ static NSError *KiwixError(NSString *message) {
     // Add the new ones; a file that is not a readable archive is skipped.
     kiwix::Manager manager(_library);
     for (NSString *path in paths) {
-        std::string p(path.fileSystemRepresentation);
+        std::string p;
+        if (!FileName(path, p)) {
+            [failed addObject:path.lastPathComponent];
+            continue;
+        }
         if (_idByPath.count(p)) continue;
         std::string id;
         try {

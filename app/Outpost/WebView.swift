@@ -31,8 +31,8 @@ struct WebView {
                      decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
             guard let url = action.request.url else { return decisionHandler(.cancel) }
             // Subframes (an archive page's own frames) follow their page.
-            if action.targetFrame?.isMainFrame == false, parent.router.route(url) != .blocked {
-                return decisionHandler(.allow)
+            if action.targetFrame?.isMainFrame == false {
+                return decisionHandler(parent.router.allowsSubframe(url) ? .allow : .cancel)
             }
             switch parent.router.route(url) {
             case .stay: decisionHandler(.allow)

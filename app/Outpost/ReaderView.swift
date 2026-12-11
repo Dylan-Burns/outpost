@@ -3,10 +3,25 @@ import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
 
-/// A page of the library, opened from the dashboard.
+/// A page of the library, opened from the dashboard. It keeps the page's
+/// path, not its address: the library's port changes each time the app
+/// starts, and a Mac restores reader windows from one launch to the next.
 struct ReaderPage: Identifiable, Hashable, Codable {
-    let url: URL
-    var id: URL { url }
+    let path: String
+    var id: String { path }
+
+    init(url: URL) {
+        var c = URLComponents(url: url, resolvingAgainstBaseURL: true)
+        c?.scheme = nil
+        c?.host = nil
+        c?.port = nil
+        path = c?.string ?? url.path
+    }
+
+    /// The page at the library's address now.
+    func url(on library: URL) -> URL? {
+        URL(string: path, relativeTo: library)?.absoluteURL
+    }
 }
 
 /// The reader: archive pages in a web view of their own, holding only the
@@ -25,8 +40,8 @@ struct ReaderView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let configuration {
-                    WebView(url: page.url, configuration: configuration,
+                if let configuration, let library = node.libraryURL, let url = page.url(on: library) {
+                    WebView(url: url, configuration: configuration,
                             router: LinkRouter(dashboard: node.dashboardURL, library: node.libraryURL, inReader: true),
                             openOutside: { openURL($0) },
                             onCreate: { view in

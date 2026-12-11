@@ -37,4 +37,10 @@ struct LinkRouter {
         }
         return .blocked // another program on this device
     }
+
+    /// Whether a frame inside a page may load `url`: only a page that would
+    /// stay in this same web view.
+    func allowsSubframe(_ url: URL) -> Bool {
+        route(url) == .stay
+    }
 }

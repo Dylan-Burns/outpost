@@ -18,6 +18,15 @@ struct DashboardView: View {
                         router: LinkRouter(dashboard: node.dashboardURL, library: node.libraryURL),
                         openWindow: { read($0) }, openOutside: { openURL($0) })
                     .ignoresSafeArea(.container, edges: .bottom)
+                    .overlay(alignment: .top) {
+                        if let failure = node.failure {
+                            Label(failure, systemImage: "exclamationmark.triangle")
+                                .font(.callout)
+                                .padding(10)
+                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                                .padding()
+                        }
+                    }
             } else if let failure = node.failure {
                 ContentUnavailableView("Outpost could not start", systemImage: "exclamationmark.triangle",
                                        description: Text(failure))

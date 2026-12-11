@@ -67,4 +67,11 @@ final class KiwixBridgeTests: XCTestCase {
         // And it can start again.
         try bridge.start(onPort: port)
     }
+
+    /// A path that cannot be a file name is named and skipped, not a crash.
+    func testAPathThatCannotBeAFileName() throws {
+        let failed = bridge.setBooks(["/tmp/a\u{0}b.zim", try smallZim()])
+        XCTAssertEqual(failed.count, 1)
+        XCTAssertEqual(bridge.bookCount, 1)
+    }
 }

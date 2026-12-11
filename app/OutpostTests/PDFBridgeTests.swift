@@ -37,4 +37,17 @@ final class PDFBridgeTests: XCTestCase {
         let pages = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String]
         XCTAssertEqual(pages?.count, 2)
     }
+
+    /// Readers that time out do not pile up: at most two documents are read
+    /// at once, and one whose caller has gone is not started.
+    func testSlowDocumentsDoNotPileUp() throws {
+        let data = try Data(contentsOf: try fixture("two-pages", "pdf"))
+        PDFBridge.resetCounters()
+        DispatchQueue.concurrentPerform(iterations: 40) { _ in
+            _ = try? PDFBridge.pages(of: data, timeout: 0)
+        }
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertLessThanOrEqual(PDFBridge.peakRunning, 2)
+        XCTAssertLessThan(PDFBridge.started, 40, "documents whose callers had gone were still read")
+    }
 }

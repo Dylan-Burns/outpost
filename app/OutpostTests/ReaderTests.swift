@@ -29,9 +29,19 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(router.route(URL(string: "http://127.0.0.1:50001/api/system")!), .blocked)
     }
 
-    /// The reader's web view holds the reader's pass and never the owner's,
-    /// so a script inside an archive page cannot act as the owner.
-    func testReaderCannotReachTheDashboardAPI() async throws {
+    /// Subframes of a page may only be pages of the same kind.
+    func testSubframes() {
+        let dash = LinkRouter(dashboard: dashboard, library: library)
+        XCTAssertFalse(dash.allowsSubframe(URL(string: "http://127.0.0.1:50002/content/x")!), "an archive page inside the dashboard")
+        XCTAssertTrue(dash.allowsSubframe(URL(string: "http://127.0.0.1:50001/maps")!))
+        let reader = LinkRouter(dashboard: dashboard, library: library, inReader: true)
+        XCTAssertTrue(reader.allowsSubframe(URL(string: "http://127.0.0.1:50002/content/x/frame")!))
+        XCTAssertFalse(reader.allowsSubframe(URL(string: "http://127.0.0.1:50001/")!), "the dashboard inside an archive page")
+    }
+
+    /// The reader's web view holds the reader's pass and never the owner's:
+    /// with it, the library opens and the dashboard's API does not.
+    func testReaderPassOpensOnlyTheLibrary() async throws {
         let node = NodeController(dataDir: temporaryFolder(self))
         await node.start()
         defer { node.stop() }
@@ -39,16 +49,19 @@ final class ReaderTests: XCTestCase {
         await node.giveReaderPass(to: config.websiteDataStore)
         let cookies = await config.websiteDataStore.httpCookieStore.allCookies()
         XCTAssertEqual(cookies.map(\.name), ["outpost_reader"])
+        let pass = try XCTUnwrap(cookies.first?.value)
 
-        let page = PageLoader(store: config.websiteDataStore)
-        try await page.load(try XCTUnwrap(node.libraryURL))
-        let api = try XCTUnwrap(URL(string: "/api/system", relativeTo: node.dashboardURL)).absoluteString
-        let outcome = try await page.run("""
-            try {
-              const r = await fetch('\(api)', {credentials: 'include'});
-              return 'status ' + r.status;
-            } catch (e) { return 'blocked'; }
-            """) as? String
-        XCTAssertTrue(outcome == "blocked" || outcome == "status 401", outcome ?? "nil")
+        func status(_ base: URL?, _ path: String) async throws -> Int {
+            var req = URLRequest(url: try XCTUnwrap(URL(string: path, relativeTo: base)))
+            req.httpShouldHandleCookies = false
+            req.setValue("outpost_reader=\(pass)", forHTTPHeaderField: "Cookie")
+            let (_, response) = try await URLSession.shared.data(for: req)
+            return (response as? HTTPURLResponse)?.statusCode ?? 0
+        }
+        try await waitUntil("the library to start") { try await status(node.libraryURL, "/") == 200 }
+        for path in ["/api/system", "/api/library", "/api/catalog", "/api/jobs"] {
+            let code = try await status(node.dashboardURL, path)
+            XCTAssertEqual(code, 401, "\(path) with the reader's pass")
+        }
     }
 }

@@ -18,10 +18,24 @@ final class NodeController {
     @ObservationIgnored let host: HostBridge
     @ObservationIgnored private(set) var node: MobileNode?
     @ObservationIgnored private var starting = false
+    /// The last suspend or resume: each waits for the one before, so a quick
+    /// trip to the background and back always ends listening.
+    @ObservationIgnored private var transition: Task<Void, Never>?
+    @ObservationIgnored private var quitObserver: NSObjectProtocol?
+    /// For tests: a pause before each suspend ("suspend") or resume
+    /// ("resume"), to make a slow transition happen on purpose.
+    @ObservationIgnored var pauseBefore: (@Sendable (String) async -> Void)?
 
     init(dataDir: URL = NodeController.defaultDataDir, host: HostBridge = HostBridge()) {
         self.dataDir = dataDir
         self.host = host
+        #if os(macOS)
+        // Quitting the Mac app stops the node cleanly: downloads keep their
+        // place and the library closes its archives.
+        quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.stop() }
+        }
+        #endif
     }
 
     /// Application Support/Outpost: kept, not purged, and (Storage.prepare)
@@ -74,18 +88,34 @@ final class NodeController {
 
     /// The app is leaving the screen: iOS will take its listening sockets.
     func suspend() async {
-        guard let node else { return }
-        await Task.detached { node.suspend() }.value
+        await inOrder("suspend") { node in node.suspend(); return nil }
     }
 
     /// The app is back: listen again, perhaps at new addresses.
     func resume() async {
-        guard let node else { return }
-        let error: Error? = await Task.detached {
+        let error = await inOrder("resume") { node in
             do { try node.resume(); return nil } catch { return error }
-        }.value
-        if let error { failure = error.localizedDescription }
+        }
+        failure = error?.localizedDescription
         readURLs()
+    }
+
+    /// Runs a suspend or resume off the main thread, after the one before.
+    private func inOrder(_ name: String, _ op: @escaping @Sendable (MobileNode) -> Error?) async -> Error? {
+        guard let node else { return nil }
+        let previous = transition
+        let pause = pauseBefore
+        var result: Error?
+        let task = Task { @MainActor in
+            await previous?.value
+            result = await Task.detached {
+                await pause?(name)
+                return op(node)
+            }.value
+        }
+        transition = task
+        await task.value
+        return result
     }
 
     /// The system is short of memory: stop any answer and free the model.

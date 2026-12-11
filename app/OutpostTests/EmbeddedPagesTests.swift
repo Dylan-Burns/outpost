@@ -61,9 +61,16 @@ final class EmbeddedPagesTests: XCTestCase {
         XCTAssertFalse(settings.contains("Anyone on your Wi-Fi"), "Settings offers public access")
         XCTAssertTrue(settings.contains("This \(Device.kind)"), settings)
 
+        // Content, with the assistant switched off, has no installing to suggest.
+        try await page.load(try XCTUnwrap(URL(string: "/content", relativeTo: node.dashboardURL)))
+        try await waitUntil("the content page") { try await self.text(page).contains("AI models") }
+        _ = try await page.run("[...document.querySelectorAll('button, [role=tab]')].find(b => b.textContent.trim() === 'AI models')?.click()")
+        try await Task.sleep(nanoseconds: 500_000_000)
+        assertNoComputerTalk(try await text(page), "Content")
+
         // And the home page has no sign-out button.
         try await page.load(try XCTUnwrap(node.dashboardURL))
-        try await waitUntil("the home page") { try await self.text(page).contains("Library") }
+        try await waitUntil("the home page") { try await self.text(page).contains("Name, storage and the catalog.") }
         let home = try await text(page)
         assertNoComputerTalk(home, "Home")
     }
