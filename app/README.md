@@ -41,3 +41,25 @@ None yet.
 
 `../scripts/build-apple.sh` builds the node as a framework, fetches the pinned Kiwix and llama.cpp
 frameworks, and generates the Xcode project. Then open `Outpost.xcodeproj`.
+
+## Tests
+
+```
+scripts/build-apple.sh
+cd app && xcodebuild -project Outpost.xcodeproj -scheme Outpost -destination 'platform=iOS Simulator,name=iPhone 17' test
+cd app && xcodebuild -project Outpost.xcodeproj -scheme Outpost -destination 'platform=macOS' test
+```
+
+`MilestoneTests` downloads about 60 MB, so it runs only with `TEST_RUNNER_OUTPOST_NETWORK_TESTS=1`.
+
+Keep Xcode's build products out of a folder synced by iCloud Drive (for example with
+`-derivedDataPath /tmp/outpost-dd`): XCTest reads the test objects back to report a failure, and on a synced
+folder that read can wait forever, so a failing test hangs instead of failing.
+
+## Milestones
+
+**M1, the library and the map on the device** (plan, Task 11). 2026-12-10, by `MilestoneTests` in the iPhone 17
+simulator (iOS 26.5) and on an Intel Mac (macOS 26): the Water Treatment Library (21 MB) and the world map
+(45 MB, cut inside the app from the Protomaps planet build) downloaded and were checked; the library opened
+the archive; a search found its home page; the reader showed it with the reader's pass; the map file served
+range requests. Not yet tried on a physical iPhone: that needs a developer team (`BLOCKERS.md`, B1).

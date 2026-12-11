@@ -7,22 +7,32 @@ import OutpostCore
 final class HostBridge: NSObject, MobileHostProtocol, @unchecked Sendable {
     // MARK: Library (libkiwix)
 
+    let library = KiwixBridge()
+
     func librarySetBooks(_ pathsByLine: String?, error: NSErrorPointer) -> String {
-        fail(error, HostError.notYet("The library engine"))
-        return ""
+        let paths = (pathsByLine ?? "").split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+        return library.setBooks(paths).joined(separator: "\n")
     }
 
     func libraryStart(_ port: Int) throws {
-        throw HostError.notYet("The library engine")
+        try library.start(onPort: port)
     }
 
-    func libraryStop() {}
+    func libraryStop() {
+        library.stop()
+    }
 
     // MARK: PDFs (PDFKit)
 
     func pdfPages(_ body: Data?, error: NSErrorPointer) -> String {
-        fail(error, HostError.notYet("The PDF reader"))
-        return ""
+        do {
+            let pages = try PDFBridge.pages(of: body ?? Data())
+            let json = try JSONSerialization.data(withJSONObject: pages)
+            return String(decoding: json, as: UTF8.self)
+        } catch let e {
+            fail(error, e)
+            return ""
+        }
     }
 
     // MARK: Models (llama.cpp)
