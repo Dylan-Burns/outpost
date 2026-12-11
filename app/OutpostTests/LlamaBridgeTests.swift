@@ -93,6 +93,27 @@ final class LlamaBridgeTests: XCTestCase {
 }
 #endif
 
+/// Models that think (Qwen3) are asked not to when the node says so; others
+/// are left alone.
+final class ThinkingTests: XCTestCase {
+    private let messages: [[String: Any]] = [["role": "system", "content": "Be brief."], ["role": "user", "content": "How do I purify water?"]]
+
+    func testAThinkingModelIsAskedNotTo() {
+        let qwen = "{% if enable_thinking %}<think>\n\n</think>{% endif %}"
+        let out = ThinkingSwitch.apply(messages, think: false, template: qwen)
+        XCTAssertEqual(out.last?["content"] as? String, "How do I purify water? /no_think")
+        XCTAssertEqual(out.first?["content"] as? String, "Be brief.")
+    }
+
+    func testOtherModelsAndRequestsAreLeftAlone() {
+        let plain = "{{ bos_token }}{% for m in messages %}{{ m.content }}{% endfor %}"
+        XCTAssertEqual(ThinkingSwitch.apply(messages, think: false, template: plain).last?["content"] as? String, "How do I purify water?")
+        let qwen = "<think></think>"
+        XCTAssertEqual(ThinkingSwitch.apply(messages, think: nil, template: qwen).last?["content"] as? String, "How do I purify water?")
+        XCTAssertEqual(ThinkingSwitch.apply(messages, think: false, template: nil).last?["content"] as? String, "How do I purify water?")
+    }
+}
+
 final class MemoryBudgetTests: XCTestCase {
     func testAllowanceIsSensible() {
         let allowance = MemoryBudget.allowance()

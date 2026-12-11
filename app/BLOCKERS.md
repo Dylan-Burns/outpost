@@ -14,7 +14,9 @@ to tell me (or do) to clear it. Tick the box when it is done.
   To clear: enrol, then tell me the Team ID (10 characters, in Membership details).
 - [ ] **B2. Write to Kiwix about the licence** (plan 5.1). I have not sent anything in your name.
   A draft is in `app/README.md` under "Letter to Kiwix". To clear: send it (or tell me to), and paste the reply.
-- [ ] **B3. Measure the AI models on a real iPhone and iPad** (plan, Task 15). Waiting on B1. The model runner
+- [x] **B3. Measure the AI models on a real iPhone and iPad** — done on an iPhone 17 Pro Max 2026-12-10 (results
+  in `app/README.md`); not yet on an iPad (plug one in and say, and I will run `ModelMeasurementTests` on it).
+  Was: (plan, Task 15). Waiting on B1. The model runner
   passes its tests on the Mac with a 19 MB test model; how much memory each real model takes on a phone, and
   how fast it answers, can only be measured on one. Until then the wizard offers a phone only models whose
   stated memory, plus a quarter, fits what the phone gives the app. To clear: once B1 is done, tell me and

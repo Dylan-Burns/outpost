@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, setCSRF, type Apps, type CatalogResponse, type Selection, type Status } from "./api";
 import { bytes } from "./format";
 import { DeviceWord, device, deviceWord, hostLines } from "./host";
+import { fitsHere } from "./selection";
 import { Logo } from "./icons";
 import { AppsEditor, CollectionsEditor, ModelsEditor, RegionsEditor, StorageBar, WikipediaEditor, defaultSelection, plan } from "./selection";
 
@@ -120,7 +121,7 @@ export function Login({ onDone, title }: { onDone: () => void; title?: string })
 function suggestedModel<T extends { kind: string; ramGB?: number; rank?: number; size: number }>(items: T[], memBytes: number): T | undefined {
   const models = items.filter((i) => i.kind === "model");
   const memGB = memBytes / 1e9;
-  const fits = models.filter((m) => m.rank && (!memGB || memGB >= (m.ramGB || 0) * 1.25)).sort((a, b) => (a.rank || 0) - (b.rank || 0));
+  const fits = models.filter((m) => m.rank && (!memGB || fitsHere(m, memBytes) === "well")).sort((a, b) => (a.rank || 0) - (b.rank || 0));
   return fits[0] || [...models].sort((a, b) => a.size - b.size)[0];
 }
 

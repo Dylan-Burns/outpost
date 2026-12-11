@@ -49,6 +49,19 @@ export function defaultSelection(c: Catalog): Selection {
 
 export type Plan = { want: Set<string>; add: string[]; remove: string[]; addBytes: number; removeBytes: number; totalBytes: number };
 
+/** How well a model runs here. On a computer, Ollama loads the whole model:
+ * the catalog's ramGB, with a quarter to spare. In the Apple app the model
+ * file is memory-mapped: about its size and a quarter for the context,
+ * within four fifths of what the app may use (measured on an iPhone). */
+export function fitsHere(m: { ramGB?: number; size: number }, memBytes: number): "well" | "tight" | "no" {
+  if (isEmbedded()) {
+    const need = (m.size || 0) * 1.25;
+    return need <= memBytes * 0.8 ? "well" : need <= memBytes ? "tight" : "no";
+  }
+  const memGB = memBytes / 1e9;
+  return memGB >= (m.ramGB || 0) * 1.25 ? "well" : memGB >= (m.ramGB || 0) ? "tight" : "no";
+}
+
 /** The id of an archive added from a file starts with this. */
 export const IMPORTED = "imported:";
 
@@ -281,7 +294,8 @@ export function ModelsEditor({ c, sel, setSel, memBytes, installed }: { c: Catal
   return (
     <div class="grid cols-2">
       {models.map((m) => {
-        const fit = !memGB ? "" : memGB >= (m.ramGB || 0) * 1.25 ? "Runs well here" : memGB >= (m.ramGB || 0) ? "Tight fit" : "Needs more memory";
+        const f = memGB ? fitsHere(m, memBytes) : "";
+        const fit = f === "well" ? "Runs well here" : f === "tight" ? "Tight fit" : f === "no" ? "Needs more memory" : "";
         const cls = fit === "Runs well here" ? "badge" : fit ? "badge warn" : "badge plain";
         return (
           <label class={`choice ${sel.models.includes(m.id) ? "on" : ""}`} key={m.id}>
@@ -295,7 +309,7 @@ export function ModelsEditor({ c, sel, setSel, memBytes, installed }: { c: Catal
             <p class="muted small" style={{ margin: "0.3rem 0 0.3rem 1.6rem" }}>{m.description}</p>
             <div class="row" style={{ marginLeft: "1.6rem" }}>
               {fit && <span class={cls}>{fit}</span>}
-              <span class="small muted">needs about {m.ramGB} GB of memory</span>
+              <span class="small muted">needs about {isEmbedded() ? Math.ceil(((m.size || 0) * 1.25) / 1e9) : m.ramGB} GB of memory</span>
               {installed[m.id] ? <span class="badge">Installed</span> : null}
             </div>
           </label>

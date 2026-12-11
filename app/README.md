@@ -71,3 +71,21 @@ the archive; a search found its home page; the reader showed it with the reader'
 range requests. On a physical iPhone, 2026-12-10: an iPhone 17 Pro Max (iPhone18,2) on iOS 26.6.1, signed with the
 maintainer's team; the whole suite passed there (53 tests, the milestone over the phone's own internet
 connection, llama.cpp's test model answering on the device).
+
+## The assistant's models on a phone
+
+Measured 2026-12-10 by `ModelMeasurementTests` on an iPhone 17 Pro Max (iOS 26.6.1), each model loaded with the
+8,192-token context answers use. The app is allowed 6.4 GB there; the model files are memory-mapped, so most of
+a file does not count against that.
+
+| Model | File | Memory used | Load | First words | Speed |
+|---|---|---|---|---|---|
+| Qwen3 1.7B | 1.11 GB | 1.0 GB | 1.0 s | 0.1 s | 54 pieces/s |
+| Llama 3.2 3B | 2.02 GB | 1.0 GB | 2.0 s | 0.2 s | 30 pieces/s |
+| Phi-4 mini | 2.49 GB | 1.1 GB | 0.3 s | 0.3 s | 24 pieces/s |
+| Gemma 3 4B | 2.49 GB | 1.2 GB | 2.2 s | 0.3 s | 23 pieces/s |
+
+So on a device the wizard sizes a model by its file (`catalog.FitsDevice`: the file plus a quarter, within four
+fifths of what the app may use), not by the memory Ollama needs on a computer. All four are offered on that
+phone; the 8B and 12B models are not.
+

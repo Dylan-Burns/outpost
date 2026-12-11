@@ -407,3 +407,16 @@ func TestUnloadForAReason(t *testing.T) {
 		t.Fatalf("the answer after leaving the screen: %v", err)
 	}
 }
+
+// Answers are asked for without a reasoning block, as through Ollama
+// ("think": false): Qwen3 otherwise spends its answer thinking.
+func TestChatAsksNotToThink(t *testing.T) {
+	e, r, _ := setup(t, serveModel)
+	e.Pull(context.Background(), "tiny:1b", nil)
+	e.Chat(context.Background(), "tiny:1b", nil, func(string) error { return nil })
+	var opts map[string]any
+	json.Unmarshal([]byte(r.opts[0]), &opts)
+	if opts["think"] != false {
+		t.Fatalf("options passed to the runner: %s", r.opts[0])
+	}
+}

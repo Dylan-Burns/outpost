@@ -266,7 +266,11 @@ func (e *Engine) loadLocked(model string) error {
 
 // Chat answers with Outpost's answer settings.
 func (e *Engine) Chat(ctx context.Context, model string, msgs []ai.Message, onToken func(string) error) error {
-	return e.chat(ctx, model, msgs, ai.AnswerOpts(), onToken)
+	opts := ai.AnswerOpts()
+	// No reasoning block, as through Ollama: the runner asks models that
+	// think (Qwen3) not to.
+	opts["think"] = false
+	return e.chat(ctx, model, msgs, opts, onToken)
 }
 
 func (e *Engine) chat(ctx context.Context, model string, msgs []ai.Message, opts map[string]any, onToken func(string) error) error {
@@ -333,6 +337,7 @@ func (e *Engine) chat(ctx context.Context, model string, msgs []ai.Message, opts
 // TopicsWith asks the model to name the articles that would answer a question.
 func (e *Engine) TopicsWith(model string) ai.Topics {
 	return ai.TopicsFrom(func(ctx context.Context, msgs []ai.Message, opts map[string]any, onToken func(string) error) error {
+		opts["think"] = false
 		return e.chat(ctx, model, msgs, opts, onToken)
 	})
 }

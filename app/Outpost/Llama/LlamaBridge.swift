@@ -107,7 +107,8 @@ final class LlamaBridge: @unchecked Sendable {
         let messages = (try? JSONSerialization.jsonObject(with: Data(messagesJSON.utf8)) as? [[String: Any]]) ?? []
         let options = (try? JSONSerialization.jsonObject(with: Data(optionsJSON.utf8)) as? [String: Any]) ?? [:]
 
-        let prompt = try applyTemplate(model: model, messages: messages)
+        let template = llama_model_chat_template(model, nil).map { String(cString: $0) }
+        let prompt = try applyTemplate(model: model, messages: ThinkingSwitch.apply(messages, think: options["think"] as? Bool, template: template))
         var tokens = tokenize(vocab: vocab, text: prompt)
         let limit = options["num_predict"] as? Int ?? 450
         let room = contextTokens - tokens.count - 8

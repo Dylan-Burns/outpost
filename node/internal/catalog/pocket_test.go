@@ -70,23 +70,39 @@ func TestPocketOnATinyDevice(t *testing.T) {
 	}
 }
 
+// On a device that runs models from their files (memory-mapped), what a
+// model needs is about its file plus room for the context: measured on an
+// iPhone 17 Pro Max, every model up to 2.5 GB took 1.1 to 1.3 GB of the
+// 6.4 GB the app is allowed. So a phone is offered the best-tested model.
 func TestPocketPicksAModelThatFits(t *testing.T) {
 	c, _ := ParseSigned(Embedded, EmbeddedSig, key(t))
-	sel := Pocket(c, 200*gb, 6_000_000_000)
+	phone := uint64(6_442_000_000) // what that iPhone gives the app
+	sel := Pocket(c, 200*gb, phone)
 	if len(sel.Models) != 1 {
-		t.Fatalf("with 6 GB of memory: models %v, want one", sel.Models)
+		t.Fatalf("on the phone: models %v, want one", sel.Models)
 	}
 	got := c.Item(sel.Models[0])
-	if float64(got.RAMGB)*1.25 > 6 {
-		t.Fatalf("%s needs %d GB, too much for 6 GB", got.ID, got.RAMGB)
-	}
 	for _, it := range c.Items {
-		if it.Kind == KindModel && it.Rank > 0 && float64(it.RAMGB)*1.25 <= 6 && it.Rank < got.Rank {
+		if it.Kind == KindModel && it.File != "" && it.Rank > 0 && it.Rank < got.Rank && FitsDevice(&it, phone) {
 			t.Fatalf("%s (rank %d) fits and tested better than %s (rank %d)", it.ID, it.Rank, got.ID, got.Rank)
 		}
 	}
-	if sel := Pocket(c, 200*gb, 3_000_000_000); len(sel.Models) != 0 {
-		t.Fatalf("with 3 GB of memory a model was chosen: %v", sel.Models)
+	if got.Rank != 1 {
+		t.Fatalf("the phone was offered %s (rank %d), not the best-tested model", got.ID, got.Rank)
+	}
+	if sel := Pocket(c, 200*gb, 1_000_000_000); len(sel.Models) != 0 {
+		t.Fatalf("with 1 GB of memory a model was chosen: %v", sel.Models)
+	}
+}
+
+func TestFitsDevice(t *testing.T) {
+	small := &Item{Kind: KindModel, Size: 2_490_000_000}
+	big := &Item{Kind: KindModel, Size: 8_200_000_000}
+	if !FitsDevice(small, 6_442_000_000) || FitsDevice(big, 6_442_000_000) {
+		t.Fatal("on a phone with 6.4 GB: a 2.5 GB model should fit and an 8.2 GB one should not")
+	}
+	if !FitsDevice(big, 16_000_000_000) {
+		t.Fatal("on a Mac with 16 GB an 8.2 GB model should fit")
 	}
 }
 
