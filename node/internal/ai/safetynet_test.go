@@ -32,3 +32,17 @@ func TestSafetyNet(t *testing.T) {
 		t.Error("safety net shown alongside a matching note")
 	}
 }
+
+// "pain" is a whole word, not the start of "painted" or "paint".
+func TestPaintIsNotPain(t *testing.T) {
+	for _, q := range []string{"Who painted the Mona Lisa, and roughly when?", "what paint do I use on a shed", "paintball rules"} {
+		if _, ok := SafetyNet(q, nil); ok {
+			t.Errorf("%q got the medical card", q)
+		}
+	}
+	for _, q := range []string{"bad pain in my side", "pains in my chest", "is it painful to set a bone", "how many painkillers can I take"} {
+		if _, ok := SafetyNet(q, nil); !ok {
+			t.Errorf("%q did not get the medical card", q)
+		}
+	}
+}

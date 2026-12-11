@@ -30,7 +30,9 @@ to tell me (or do) to clear it. Tick the box when it is done.
   the App Manager role; put the downloaded `AuthKey_<ID>.p8` in `~/.config/outpost-release/`; tell me the key ID
   and the issuer ID (both shown on that page). Also create the app record once: bundle ID `org.projectoutpost.app`,
   name "Outpost" (or another if that one is taken: tell me which).
-- [ ] **B5. The App Store answers only you can give** — age rating 16+ confirmed 2026-12-10. (plan, 5.3). Waiting on B1. The age rating questionnaire
+- [ ] **B5. The App Store answers only you can give** — age rating 16+ confirmed 2026-12-10. A full draft of the
+  listing (name, subtitle, description, keywords, category, privacy answers, review notes) is in
+  `app/AppStore/listing.md`: read it and say what to change. (plan, 5.3). Waiting on B1. The age rating questionnaire
   (medical information: expect 16+), the privacy answers ("Data not collected"; the app's privacy manifest says
   the same), a support address (the site's `/support` page works), the privacy policy address
   (`https://www.projectoutpost.org/privacy`, live once the site is deployed), and the store listing text and
