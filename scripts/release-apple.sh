@@ -10,6 +10,11 @@
 #   OUTPOST_ASC_ISSUER  that key's issuer ID
 # The two key settings are read from ~/.config/outpost-release/app-store-connect
 # (lines OUTPOST_ASC_KEY_ID=... and OUTPOST_ASC_ISSUER=...) when not set.
+# Exports are signed by hand (the key's role cannot use Xcode's cloud signing)
+# with the team's Apple Distribution and Mac Installer Distribution
+# certificates in the login keychain, and the App Store profiles named
+# OUTPOST_PROFILE_IOS and OUTPOST_PROFILE_MAC (defaults below), all made once
+# through the App Store Connect API (app/BLOCKERS.md, B8).
 # The iPhone and iPad app and the Mac app are uploaded as one app record.
 # Nothing here goes into the repository; nothing in CI holds these.
 set -euo pipefail
@@ -41,8 +46,19 @@ export OUTPOST_VERSION="$VERSION" OUTPOST_BUILD="$BUILD" OUTPOST_TEAM
 
 OUT="$APP/build/release-$VERSION"
 rm -rf "$OUT" && mkdir -p "$OUT"
-cp "$APP/ExportOptions.plist" "$OUT/ExportOptions.plist"
-/usr/libexec/PlistBuddy -c "Set :teamID $OUTPOST_TEAM" "$OUT/ExportOptions.plist"
+PROFILE_IOS="${OUTPOST_PROFILE_IOS:-Outpost App Store (iOS)}"
+PROFILE_MAC="${OUTPOST_PROFILE_MAC:-Outpost App Store (Mac)}"
+for platform in iOS macOS; do
+  opts="$OUT/ExportOptions-$platform.plist"
+  cp "$APP/ExportOptions.plist" "$opts"
+  /usr/libexec/PlistBuddy -c "Set :teamID $OUTPOST_TEAM" -c "Add :provisioningProfiles dict" "$opts"
+  if [ "$platform" = iOS ]; then
+    /usr/libexec/PlistBuddy -c "Add :provisioningProfiles:org.projectoutpost.app string $PROFILE_IOS" "$opts"
+  else
+    /usr/libexec/PlistBuddy -c "Add :provisioningProfiles:org.projectoutpost.app string $PROFILE_MAC" \
+      -c "Add :installerSigningCertificate string 3rd Party Mac Developer Installer" "$opts"
+  fi
+done
 auth=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$OUTPOST_ASC_KEY_ID" -authenticationKeyIssuerID "$OUTPOST_ASC_ISSUER")
 
 for platform in iOS macOS; do
@@ -51,7 +67,7 @@ for platform in iOS macOS; do
     -destination "generic/platform=$platform" -archivePath "$OUT/Outpost-$platform.xcarchive" "${auth[@]}" archive \
     > "$OUT/archive-$platform.log" 2>&1 || { tail -30 "$OUT/archive-$platform.log"; exit 1; }
   echo "==> $platform: export and upload"
-  xcodebuild -exportArchive -archivePath "$OUT/Outpost-$platform.xcarchive" -exportOptionsPlist "$OUT/ExportOptions.plist" \
+  xcodebuild -exportArchive -archivePath "$OUT/Outpost-$platform.xcarchive" -exportOptionsPlist "$OUT/ExportOptions-$platform.plist" \
     -exportPath "$OUT/export-$platform" "${auth[@]}" > "$OUT/export-$platform.log" 2>&1 || { tail -30 "$OUT/export-$platform.log"; exit 1; }
 done
 echo "==> uploaded $VERSION ($BUILD). It appears in TestFlight once App Store Connect has processed it."
