@@ -35,6 +35,21 @@ final class HostBridge: NSObject, MobileHostProtocol, @unchecked Sendable {
         }
     }
 
+    // MARK: Downloads (the system's background transfers)
+
+    var transfers = BackgroundTransfers.shared
+
+    func transfer(_ url: String?, partPath: String?, size: Int64, sink: MobileProgressSinkProtocol?) throws {
+        guard let url = url.flatMap(URL.init(string:)), let partPath else {
+            throw HostError.failed("A download had no address.")
+        }
+        try transfers.transfer(url: url, to: partPath, size: size) { done, total in sink?.progress(done, total: total) }
+    }
+
+    func transferCancel(_ partPath: String?) {
+        if let partPath { transfers.cancel(partPath: partPath) }
+    }
+
     // MARK: Models (llama.cpp)
 
     #if targetEnvironment(simulator)

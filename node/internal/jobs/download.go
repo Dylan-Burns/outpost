@@ -39,6 +39,11 @@ type Downloader struct {
 	IdleTimeout time.Duration // abort a transfer that stalls this long
 	// AllowHTTP permits plain http URLs (tests only).
 	AllowHTTP bool
+	// Transfer, when set, brings a file's bytes to partPath instead of this
+	// downloader's own HTTP code: the Apple app hands large downloads to the
+	// system, which carries on while the phone is locked. The downloader
+	// still checks the size and SHA-256 of what arrives.
+	Transfer func(ctx context.Context, url, partPath string, size int64, progress Progress) error
 }
 
 // NewDownloader returns a downloader whose redirects must stay on https.
@@ -93,6 +98,9 @@ func (d *Downloader) FetchUpTo(ctx context.Context, url, partPath, wantSHA strin
 func (d *Downloader) fetch(ctx context.Context, url, partPath, wantSHA string, size, max int64, progress, rereading Progress) error {
 	if !strings.HasPrefix(url, "https://") && !(d.AllowHTTP && strings.HasPrefix(url, "http://")) {
 		return errPermanent{fmt.Errorf("refusing non-https URL")}
+	}
+	if d.Transfer != nil {
+		return d.fetchByTransfer(ctx, url, partPath, wantSHA, size, max, progress, rereading)
 	}
 	f, err := os.OpenFile(partPath, os.O_RDWR|os.O_CREATE, 0o644)
 	if err != nil {
@@ -318,4 +326,61 @@ func (d *Downloader) FetchSmall(ctx context.Context, url string, limit int64) ([
 		return nil, errors.New("response too large")
 	}
 	return b, nil
+}
+
+// fetchByTransfer has Transfer bring the file, then checks it as fetch does.
+func (d *Downloader) fetchByTransfer(ctx context.Context, url, partPath, wantSHA string, size, max int64, progress, rereading Progress) error {
+	// A file the app finished while the node was not running is used as it is.
+	if f, err := os.Open(partPath); err == nil {
+		h := sha256.New()
+		have, err := rehash(ctx, h, f, rereading)
+		f.Close()
+		if err != nil {
+			return err
+		}
+		if have > 0 && (size <= 0 || have == size) && (wantSHA == "" || strings.EqualFold(hex.EncodeToString(h.Sum(nil)), wantSHA)) {
+			if progress != nil {
+				progress(have, have)
+			}
+			return nil
+		}
+		os.Remove(partPath)
+	}
+	if err := d.Transfer(ctx, url, partPath, size, progress); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return err
+	}
+	st, err := os.Stat(partPath)
+	if err != nil {
+		return fmt.Errorf("the download did not arrive: %w", err)
+	}
+	switch {
+	case max > 0 && st.Size() > max:
+		os.Remove(partPath)
+		return errPermanent{errors.New("the server sent more data than the file can be")}
+	case size > 0 && st.Size() > size:
+		os.Remove(partPath)
+		return errPermanent{errors.New("the server sent more data than the catalog lists")}
+	case size > 0 && st.Size() < size:
+		return fmt.Errorf("download ended early (%d of %d bytes)", st.Size(), size)
+	}
+	if wantSHA != "" {
+		f, err := os.Open(partPath)
+		if err != nil {
+			return err
+		}
+		h := sha256.New()
+		_, err = rehash(ctx, h, f, rereading)
+		f.Close()
+		if err != nil {
+			return err
+		}
+		if !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), wantSHA) {
+			os.Remove(partPath)
+			return ErrChecksum
+		}
+	}
+	return nil
 }

@@ -68,6 +68,18 @@ type Host interface {
 	// LLMChat answers the messages (JSON) with the options (JSON), passing
 	// each piece of text to sink until it returns false.
 	LLMChat(messagesJSON, optionsJSON string, sink TokenSink) error
+	// Transfer downloads url to partPath with the system's background
+	// transfer service, which carries on while the device is locked, and
+	// returns when the whole file is there. size is 0 when not known. A call
+	// for a partPath already being transferred joins that transfer.
+	Transfer(url, partPath string, size int64, sink ProgressSink) error
+	// TransferCancel stops the transfer to partPath, if any.
+	TransferCancel(partPath string)
+}
+
+// ProgressSink receives how much of a transfer has arrived.
+type ProgressSink interface {
+	Progress(done, total int64)
 }
 
 // TokenSink receives an answer as it is written.
@@ -159,6 +171,7 @@ func Start(cfg *Config, host Host) (*Node, error) {
 		return nil, err
 	}
 	dl := jobs.NewDownloader("Outpost/" + c.Version + " (" + c.DeviceKind + "; +" + c.Site + ")")
+	dl.Transfer = hostTransfer(host)
 	catURL := strings.TrimRight(c.Site, "/") + "/catalog/v1/catalog.json"
 	prov, err := catalog.NewProvider(key, catalog.Embedded, catalog.EmbeddedSig, dirs["catalog"], catURL, dl.FetchSmall)
 	if err != nil {
@@ -472,12 +485,43 @@ func (r hostRunner) Load(path string, contextTokens int) error {
 }
 func (r hostRunner) Unload() { r.h.LLMUnload() }
 func (r hostRunner) Chat(messagesJSON, optionsJSON string, onToken func(string) bool) error {
-	return r.h.LLMChat(messagesJSON, optionsJSON, tokenFunc(onToken))
+	return r.h.LLMChat(messagesJSON, optionsJSON, &tokenSink{onToken})
 }
 
-type tokenFunc func(string) bool
+// hostTransfer hands downloads to the app's background transfer service;
+// cancelling the job cancels the transfer.
+func hostTransfer(h Host) func(ctx context.Context, url, partPath string, size int64, progress jobs.Progress) error {
+	return func(ctx context.Context, url, partPath string, size int64, progress jobs.Progress) error {
+		done := make(chan error, 1)
+		go func() { done <- h.Transfer(url, partPath, size, &progressSink{progress}) }()
+		select {
+		case err := <-done:
+			return err
+		case <-ctx.Done():
+			h.TransferCancel(partPath)
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+			}
+			return ctx.Err()
+		}
+	}
+}
 
-func (f tokenFunc) Token(text string) bool { return f(text) }
+// progressSink and tokenSink are pointers to structs, not func types:
+// gomobile hands an object to the app by hashing it, and a func cannot be
+// hashed.
+type progressSink struct{ f jobs.Progress }
+
+func (p *progressSink) Progress(done, total int64) {
+	if p.f != nil {
+		p.f(done, total)
+	}
+}
+
+type tokenSink struct{ f func(string) bool }
+
+func (t *tokenSink) Token(text string) bool { return t.f(text) }
 
 // --- the node's own housekeeping ----------------------------------------
 

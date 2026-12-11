@@ -147,7 +147,16 @@ func main() {
 	safetyNet := flag.Bool("net", false, "put the \"when to get help now\" card before the model's answer to a health question no note matches, as the page shows it")
 	noteAnswer := flag.Bool("note-answer", false, "when Outpost's notes match, answer with them and do not ask the model")
 	clean := flag.Bool("clean", false, "score answers after removing text copied from the instructions, as the server does")
+	gguf := flag.String("gguf", "", "ask an Ollama model made from exactly this GGUF file (what the Apple app downloads) instead of -model")
 	flag.Parse()
+	if *gguf != "" {
+		name, err := ggufModel(*gguf)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		*model = name
+	}
 	ai.TopicsStyle = *topicsStyle
 	ai.QuestionFirst = *qFirst
 	ai.NotesFirst = *notesFirst

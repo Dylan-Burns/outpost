@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+#if os(iOS)
+import UIKit
+#endif
 import OutpostCore
 import WebKit
 
@@ -116,6 +119,30 @@ final class NodeController {
         transition = task
         await task.value
         return result
+    }
+
+    /// While downloads run and the app is open, the screen stays on: map
+    /// regions are cut only while Outpost runs, and a phone that locks
+    /// stops it. Runs until the task is cancelled.
+    func keepAwakeWhileBusy() async {
+        #if os(macOS)
+        var activity: NSObjectProtocol?
+        #endif
+        while !Task.isCancelled {
+            let busy = await Task.detached { [node] in node?.busy() ?? false }.value
+            #if os(iOS)
+            UIApplication.shared.isIdleTimerDisabled = busy
+            #else
+            if busy, activity == nil {
+                activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
+                                                                 reason: "Outpost is downloading")
+            } else if !busy, let a = activity {
+                ProcessInfo.processInfo.endActivity(a)
+                activity = nil
+            }
+            #endif
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+        }
     }
 
     /// The system is short of memory: stop any answer and free the model.

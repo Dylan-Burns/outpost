@@ -1,7 +1,21 @@
 import SwiftUI
 
+#if os(iOS)
+/// iOS starts the app in the background when downloads it handed to the
+/// system finish while it was closed.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        BackgroundTransfers.shared.finishedEvents = completionHandler
+    }
+}
+#endif
+
 @main
 struct OutpostApp: App {
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    #endif
     @State private var node = NodeController()
     @Environment(\.scenePhase) private var phase
 
@@ -12,7 +26,10 @@ struct OutpostApp: App {
                 .task {
                     // As the host of the unit tests the app starts no node of
                     // its own: each test starts the one it needs.
-                    if !Device.underTest { await node.start() }
+                    if !Device.underTest {
+                        await node.start()
+                        await node.keepAwakeWhileBusy()
+                    }
                 }
                 #if os(iOS)
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in

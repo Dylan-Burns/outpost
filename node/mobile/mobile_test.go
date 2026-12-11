@@ -1,11 +1,14 @@
 package mobile
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +23,10 @@ type fakeHost struct {
 	stops   int
 	lib     net.Listener
 	pdfCall int
+
+	transfers     []string
+	cancels       []string
+	blockTransfer chan struct{}
 }
 
 func (h *fakeHost) LibrarySetBooks(pathsByLine string) (string, error) {
@@ -64,6 +71,29 @@ func (h *fakeHost) PDFPages(body []byte) (string, error) {
 	h.pdfCall++
 	h.mu.Unlock()
 	return `["page one"]`, nil
+}
+
+func (h *fakeHost) Transfer(url, partPath string, size int64, sink ProgressSink) error {
+	h.mu.Lock()
+	h.transfers = append(h.transfers, url)
+	block := h.blockTransfer
+	h.mu.Unlock()
+	if block != nil {
+		<-block
+		return errors.New("cancelled")
+	}
+	sink.Progress(5, 5)
+	return os.WriteFile(partPath, []byte("hello"), 0o644)
+}
+
+func (h *fakeHost) TransferCancel(partPath string) {
+	h.mu.Lock()
+	h.cancels = append(h.cancels, partPath)
+	if h.blockTransfer != nil {
+		close(h.blockTransfer)
+		h.blockTransfer = nil
+	}
+	h.mu.Unlock()
 }
 
 func (h *fakeHost) LLMLoad(string, int) error               { return errors.New("no models in tests") }
@@ -253,4 +283,79 @@ func TestResumeDuringSuspend(t *testing.T) {
 		}
 		n.Stop()
 	}
+}
+
+// Downloads go through the app's transfer service, and a cancelled job
+// cancels the app's transfer too.
+func TestTransferGoesThroughTheHost(t *testing.T) {
+	h := &fakeHost{}
+	transfer := hostTransfer(h)
+	part := filepath.Join(t.TempDir(), "x.part")
+	var seen int64
+	if err := transfer(context.Background(), "https://example.org/x", part, 5, func(done, _ int64) { seen = done }); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(part); string(b) != "hello" || seen != 5 {
+		t.Fatalf("file %q progress %d", b, seen)
+	}
+	h.blockTransfer = make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- transfer(ctx, "https://example.org/y", part, 5, nil) }()
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled transfer returned %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the transfer was not cancelled")
+	}
+	if len(h.cancels) != 1 || h.cancels[0] != part {
+		t.Fatalf("cancels %v", h.cancels)
+	}
+}
+
+// gomobile hands a Go object to the app by a number it gets by hashing the
+// value: every object the node passes to the Host must be hashable, or the
+// node panics the first time it downloads or answers.
+func TestSinksAreHashable(t *testing.T) {
+	h := &recordingHost{fakeHost: &fakeHost{}}
+	part := filepath.Join(t.TempDir(), "x.part")
+	if err := hostTransfer(h)(context.Background(), "https://example.org/x", part, 5, func(int64, int64) {}); err != nil {
+		t.Fatal(err)
+	}
+	r := hostRunner{h}
+	r.Chat("[]", "{}", func(string) bool { return true })
+	for _, v := range h.passed {
+		func() {
+			defer func() {
+				if recover() != nil {
+					t.Errorf("%T cannot be hashed, so gomobile cannot pass it to the app", v)
+				}
+			}()
+			m := map[any]bool{}
+			m[v] = true
+		}()
+	}
+	if len(h.passed) != 2 {
+		t.Fatalf("passed %d objects, want 2", len(h.passed))
+	}
+}
+
+// recordingHost keeps the objects the node passes to the app.
+type recordingHost struct {
+	*fakeHost
+	passed []any
+}
+
+func (h *recordingHost) Transfer(url, partPath string, size int64, sink ProgressSink) error {
+	h.passed = append(h.passed, sink)
+	return h.fakeHost.Transfer(url, partPath, size, sink)
+}
+
+func (h *recordingHost) LLMChat(m, o string, sink TokenSink) error {
+	h.passed = append(h.passed, sink)
+	return nil
 }
