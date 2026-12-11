@@ -56,6 +56,8 @@ type Manager struct {
 	// fsutil.DiskSpace.
 	Free func(path string) (free, total uint64, err error)
 
+	importMu sync.Mutex // one Import at a time
+
 	mu      sync.Mutex
 	live    map[string]*Live
 	cancels map[string]context.CancelFunc
@@ -580,7 +582,7 @@ func (m *Manager) phase(id, p string) {
 // already on disk is read back and "downloading" once the transfer is running.
 func (m *Manager) fetch(ctx context.Context, jobID string, it *catalog.Item, part string) error {
 	report := m.progress(jobID)
-	return m.DL.FetchResuming(ctx, it.URL, part, it.SHA256, it.Size,
+	err := m.DL.FetchResuming(ctx, it.URL, part, it.SHA256, it.Size,
 		func(done, total int64) {
 			m.phase(jobID, "downloading")
 			report(done, total)
@@ -589,6 +591,28 @@ func (m *Manager) fetch(ctx context.Context, jobID string, it *catalog.Item, par
 			m.phase(jobID, "checking")
 			report(done, it.Size)
 		})
+	return m.diskFull(ctx, err, part)
+}
+
+// diskFull turns a failed download into ErrDiskFull when the device is out
+// of room: when the error says so (the app's transfers report it in words,
+// not as ENOSPC), or when the free space has fallen below the reserve,
+// whatever the error. Trying again would not help, and the person needs to
+// know to make room.
+func (m *Manager) diskFull(ctx context.Context, err error, part string) error {
+	if err == nil || ctx.Err() != nil || errors.Is(err, ErrDiskFull) {
+		return err
+	}
+	low := strings.ToLower(err.Error())
+	full := strings.Contains(low, "not enough disk space") || strings.Contains(low, "no space left")
+	if !full && m.checkSpace(0) != nil {
+		full = true
+	}
+	if !full {
+		return err
+	}
+	os.Remove(part)
+	return ErrDiskFull
 }
 
 func (m *Manager) checkSpace(need int64) error {
@@ -896,6 +920,8 @@ func (m *Manager) remove(ctx context.Context, job state.Job) error {
 		if it := m.Catalog().Item(job.ItemID); it != nil && it.File != "" {
 			if p, err := fsutil.Within(m.Paths.Downloads, it.File+".part"); err == nil {
 				os.Remove(p)
+				os.Remove(p + ".resume") // what the Apple app kept to resume it
+				os.Remove(p + ".resume-url")
 			}
 		}
 		return nil

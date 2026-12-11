@@ -43,4 +43,30 @@ final class StorageTests: XCTestCase {
         await node.open(text)
         XCTAssertEqual(node.notice, "“notes.zim” could not be added: this file is not a ZIM archive.")
     }
+
+    /// A file opened from Files while the app is still starting (a cold
+    /// launch by "Open in Outpost") is added once the node is up.
+    func testOpeningBeforeTheNodeStarts() async throws {
+        let node = NodeController(dataDir: temporaryFolder(self))
+        let copy = temporaryFolder(self).appendingPathComponent("Early.zim")
+        try FileManager.default.copyItem(at: try fixture("small", "zim"), to: copy)
+        await node.open(copy)
+        await node.start()
+        defer { node.stop() }
+        try await waitUntil("the early file to be added") { node.notice == "Added “Early” to the library." }
+    }
+
+    /// Only the app's own Inbox copy is deleted after adding: a person's
+    /// folder that happens to be called Inbox is left alone.
+    func testAFolderNamedInboxIsLeftAlone() async throws {
+        let node = NodeController(dataDir: temporaryFolder(self))
+        await node.start()
+        defer { node.stop() }
+        let inbox = temporaryFolder(self).appendingPathComponent("Inbox")
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        let file = inbox.appendingPathComponent("Mine.zim")
+        try FileManager.default.copyItem(at: try fixture("small", "zim"), to: file)
+        await node.open(file)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "the person's own file was deleted")
+    }
 }

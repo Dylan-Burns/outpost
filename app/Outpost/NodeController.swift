@@ -29,6 +29,8 @@ final class NodeController {
     /// trip to the background and back always ends listening.
     @ObservationIgnored private var transition: Task<Void, Never>?
     @ObservationIgnored private var quitObserver: NSObjectProtocol?
+    /// Files opened before the node was up (a cold launch from Files).
+    @ObservationIgnored private var waitingToOpen: [URL] = []
     /// For tests: a pause before each suspend ("suspend") or resume
     /// ("resume"), to make a slow transition happen on purpose.
     @ObservationIgnored var pauseBefore: (@Sendable (String) async -> Void)?
@@ -88,6 +90,9 @@ final class NodeController {
             self.node = node
             failure = nil
             readURLs()
+            let early = waitingToOpen
+            waitingToOpen = []
+            for url in early { await open(url) }
         case .failure(let error):
             failure = error.localizedDescription
         }
@@ -128,20 +133,31 @@ final class NodeController {
     /// Adds a ZIM file the person opened (from Files, the Finder, or the
     /// app's own "Add a ZIM file") to the library.
     func open(_ url: URL) async {
-        guard let node else { return }
+        guard let node else {
+            waitingToOpen.append(url) // added once the node is up
+            return
+        }
         let name = url.deletingPathExtension().lastPathComponent
         let scoped = url.startAccessingSecurityScopedResource()
         let error: Error? = await Task.detached {
             do { try node.importZIM(url.path); return nil } catch { return error }
         }.value
         if scoped { url.stopAccessingSecurityScopedResource() }
-        // A file handed over by another app was copied into the Inbox for us.
-        if url.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: url) }
+        // A file another app handed over may have been copied into our own
+        // Inbox; that copy is ours to remove. Nothing else is touched.
+        if url.deletingLastPathComponent().standardizedFileURL == Self.inbox.standardizedFileURL {
+            try? FileManager.default.removeItem(at: url)
+        }
         if let error {
             notice = "“\(url.lastPathComponent)” could not be added: \(Self.sentence(error.localizedDescription))"
         } else {
             notice = "Added “\(name)” to the library."
         }
+    }
+
+    /// Where iOS puts copies of files other apps hand to this one.
+    private static var inbox: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Inbox", isDirectory: true)
     }
 
     private static func sentence(_ s: String) -> String {

@@ -85,3 +85,22 @@ func TestTransferRules(t *testing.T) {
 		t.Fatal("the oversized file was kept")
 	}
 }
+
+// What the app kept to resume a transfer goes once the file is checked.
+func TestResumeDataIsCleared(t *testing.T) {
+	part := filepath.Join(t.TempDir(), "x.zim.part")
+	os.WriteFile(part+".resume", []byte("resume"), 0o644)
+	os.WriteFile(part+".resume-url", []byte("https://example.org/x.zim"), 0o644)
+	d := NewDownloader("t")
+	d.Transfer = func(_ context.Context, _, partPath string, _ int64, _ Progress) error {
+		return os.WriteFile(partPath, body, 0o644)
+	}
+	if err := d.Fetch(context.Background(), "https://example.org/x.zim", part, sum(body), int64(len(body)), nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{part + ".resume", part + ".resume-url"} {
+		if _, err := os.Stat(f); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s was kept", filepath.Base(f))
+		}
+	}
+}

@@ -339,7 +339,15 @@ func (d *Downloader) FetchSmall(ctx context.Context, url string, limit int64) ([
 }
 
 // fetchByTransfer has Transfer bring the file, then checks it as fetch does.
-func (d *Downloader) fetchByTransfer(ctx context.Context, url, partPath, wantSHA string, size, max int64, progress, rereading Progress) error {
+func (d *Downloader) fetchByTransfer(ctx context.Context, url, partPath, wantSHA string, size, max int64, progress, rereading Progress) (err error) {
+	// What the app kept to resume the transfer is of no use once the file is
+	// checked, either way.
+	defer func() {
+		if err == nil || errors.Is(err, ErrChecksum) || errors.Is(err, ErrDiskFull) {
+			os.Remove(partPath + ".resume")
+			os.Remove(partPath + ".resume-url")
+		}
+	}()
 	// A file the app finished while the node was not running is used as it is.
 	if f, err := os.Open(partPath); err == nil {
 		h := sha256.New()

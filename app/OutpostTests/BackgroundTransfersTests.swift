@@ -73,4 +73,35 @@ final class BackgroundTransfersTests: XCTestCase {
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: part))
     }
+
+    /// A cancel that comes before the system has even been asked still stops
+    /// the transfer.
+    func testCancelAtOnce() throws {
+        let t = transfers()
+        let part = temporaryFolder(self).appendingPathComponent("slow.part").path
+        DispatchQueue.global().async { t.cancel(partPath: part) }
+        let start = Date()
+        XCTAssertThrowsError(try t.transfer(url: url("/slow"), to: part, size: 0) { _, _ in })
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2.5)
+    }
+
+    /// Resume data kept for another address is not used for this one.
+    func testResumeDataForAnotherAddressIsNotUsed() throws {
+        let t = transfers()
+        let part = temporaryFolder(self).appendingPathComponent("q.part").path
+        try Data("not real resume data".utf8).write(to: URL(fileURLWithPath: part + ".resume"))
+        try Data("http://127.0.0.1:1/elsewhere".utf8).write(to: URL(fileURLWithPath: part + ".resume-url"))
+        try t.transfer(url: url("/quick"), to: part, size: 0) { _, _ in }
+        XCTAssertEqual(try String(contentsOfFile: part, encoding: .utf8), "one two three")
+    }
+
+    /// A full device is reported in the words the node recognises.
+    func testAFullDeviceIsNamed() {
+        for error in [NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC)),
+                      NSError(domain: NSCocoaErrorDomain, code: NSFileWriteOutOfSpaceError),
+                      NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotWriteToFile)] {
+            XCTAssertTrue(BackgroundTransfers.describe(error).localizedDescription.contains("not enough disk space"), "\(error)")
+        }
+        XCTAssertFalse(BackgroundTransfers.describe(URLError(.timedOut)).localizedDescription.contains("disk space"))
+    }
 }

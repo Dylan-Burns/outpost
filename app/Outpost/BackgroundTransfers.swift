@@ -16,6 +16,21 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
         var errorDescription: String? { message }
     }
 
+    /// Errors in words the node recognises: a full device is "not enough
+    /// disk space", however the system put it.
+    static func describe(_ error: Error) -> Error {
+        let e = error as NSError
+        let full = (e.domain == NSPOSIXErrorDomain && e.code == Int(ENOSPC))
+            || (e.domain == NSCocoaErrorDomain && e.code == NSFileWriteOutOfSpaceError)
+            || (e.domain == NSURLErrorDomain && e.code == NSURLErrorCannotWriteToFile)
+            || ((e.userInfo[NSUnderlyingErrorKey] as? Error).map { describe($0) is DiskFull } ?? false)
+        return full ? DiskFull() : error
+    }
+
+    struct DiskFull: LocalizedError {
+        var errorDescription: String? { "not enough disk space on this device" }
+    }
+
     private final class Waiter {
         let done = DispatchSemaphore(value: 0)
         var error: Error?
@@ -27,6 +42,10 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
     private let lock = NSLock()
     private var waiters: [String: [Waiter]] = [:]
     private var tasks: [String: URLSessionDownloadTask] = [:]
+    private var starting: Set<String> = []      // asked for, not yet handed to the system
+    /// Cancels that came before the transfer was running (the node may cancel
+    /// a moment before its own call to transfer arrives), for a few seconds.
+    private var cancelledAt: [String: Date] = [:]
     private var arrived: Set<String> = []       // files moved into place, not yet reported
     private var failures: [String: Error] = [:] // set before the task completes
     /// How many transfers this object has started: for tests.
@@ -50,43 +69,64 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
     func transfer(url: URL, to partPath: String, size: Int64, progress: @escaping (Int64, Int64) -> Void) throws {
         let waiter = Waiter(progress: progress)
         lock.lock()
+        if let at = cancelledAt.removeValue(forKey: partPath), Date().timeIntervalSince(at) < 5 {
+            lock.unlock()
+            throw Failed(message: "The download was cancelled.")
+        }
         waiters[partPath, default: []].append(waiter)
-        let running = tasks[partPath] != nil
+        let mustStart = tasks[partPath] == nil && !starting.contains(partPath)
+        if mustStart { starting.insert(partPath) }
         lock.unlock()
-        if !running { start(url: url, partPath: partPath, size: size) }
+        if mustStart { start(url: url, partPath: partPath, size: size) }
         waiter.done.wait()
         if let error = waiter.error { throw error }
     }
 
-    /// Stops the transfer into `partPath`. What arrived is kept for later.
+    /// Stops the transfer into `partPath`. What arrived is kept to resume it.
     func cancel(partPath: String) {
         lock.lock()
         let task = tasks[partPath]
+        if task == nil {
+            cancelledAt[partPath] = Date() // start(), or a transfer about to be asked for, sees it
+        }
         failures[partPath] = Failed(message: "The download was cancelled.")
         lock.unlock()
         task?.cancel { data in
-            if let data { try? data.write(to: Self.resumeFile(partPath)) }
+            if let data, let url = task?.originalRequest?.url {
+                Self.saveResume(data, url: url, partPath: partPath)
+            }
         }
     }
 
     private func start(url: URL, partPath: String, size: Int64) {
         // A transfer the system is already doing for this file (the app was
         // closed and started again) is joined, not started twice.
-        let existing = DispatchSemaphore(value: 0)
+        let listed = DispatchSemaphore(value: 0)
         var adopted: URLSessionDownloadTask?
         session.getAllTasks { all in
-            adopted = all.compactMap { $0 as? URLSessionDownloadTask }
-                .first { $0.taskDescription == partPath && ($0.state == .running || $0.state == .suspended) }
-            existing.signal()
+            adopted = all.compactMap { $0 as? URLSessionDownloadTask }.first { $0.taskDescription == partPath }
+            listed.signal()
         }
-        existing.wait()
+        listed.wait()
         lock.lock()
-        if tasks[partPath] != nil { lock.unlock(); return } // another caller started it meanwhile
+        starting.remove(partPath)
+        if cancelledAt.removeValue(forKey: partPath) != nil {
+            let list = waiters.removeValue(forKey: partPath) ?? []
+            failures[partPath] = nil
+            lock.unlock()
+            adopted?.cancel()
+            list.forEach { $0.error = Failed(message: "The download was cancelled."); $0.done.signal() }
+            return
+        }
+        // Only a task still under way, and for this same address, is joined.
+        if let a = adopted, !(a.state == .running || a.state == .suspended) || a.originalRequest?.url != url {
+            if a.state == .running || a.state == .suspended { a.cancel() }
+            adopted = nil
+        }
         let task: URLSessionDownloadTask
         if let adopted {
             task = adopted
-        } else if let data = try? Data(contentsOf: Self.resumeFile(partPath)) {
-            try? FileManager.default.removeItem(at: Self.resumeFile(partPath))
+        } else if let data = Self.resumeData(for: url, partPath: partPath) {
             task = session.downloadTask(withResumeData: data)
             tasksStarted += 1
         } else {
@@ -101,8 +141,24 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
         task.resume()
     }
 
-    private static func resumeFile(_ partPath: String) -> URL {
-        URL(fileURLWithPath: partPath + ".resume")
+    // MARK: - Resume data, kept beside the file with the address it is for
+
+    private static func saveResume(_ data: Data, url: URL, partPath: String) {
+        try? data.write(to: URL(fileURLWithPath: partPath + ".resume"))
+        try? Data(url.absoluteString.utf8).write(to: URL(fileURLWithPath: partPath + ".resume-url"))
+    }
+
+    /// The resume data for this file, if it was kept for this same address;
+    /// either way it is used only once.
+    private static func resumeData(for url: URL, partPath: String) -> Data? {
+        let dataFile = URL(fileURLWithPath: partPath + ".resume")
+        let urlFile = URL(fileURLWithPath: partPath + ".resume-url")
+        defer {
+            try? FileManager.default.removeItem(at: dataFile)
+            try? FileManager.default.removeItem(at: urlFile)
+        }
+        guard let saved = try? String(contentsOf: urlFile, encoding: .utf8), saved == url.absoluteString else { return nil }
+        return try? Data(contentsOf: dataFile)
     }
 
     // MARK: - The system's reports
@@ -129,7 +185,7 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
                 try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try FileManager.default.moveItem(at: location, to: dest)
             } catch {
-                failure = error
+                failure = Self.describe(error)
             }
         } else {
             failure = Failed(message: "The server answered \(status).")
@@ -141,15 +197,16 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let part = task.taskDescription else { return }
-        if let data = (error as NSError?)?.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
-            try? data.write(to: Self.resumeFile(part))
+        if let data = (error as NSError?)?.userInfo[NSURLSessionDownloadTaskResumeData] as? Data, let url = task.originalRequest?.url {
+            Self.saveResume(data, url: url, partPath: part)
         }
         lock.lock()
         let ok = arrived.remove(part) != nil
-        let result: Error? = ok ? nil : (failures[part] ?? error ?? Failed(message: "The download did not finish."))
+        let result: Error? = ok ? nil : (failures[part] ?? error.map(Self.describe) ?? Failed(message: "The download did not finish."))
         failures[part] = nil
         if tasks[part] === task { tasks[part] = nil }
-        let list = waiters.removeValue(forKey: part) ?? []
+        // Waiters of a task that is not this one (a newer one) keep waiting.
+        let list = tasks[part] == nil ? (waiters.removeValue(forKey: part) ?? []) : []
         lock.unlock()
         for waiter in list {
             waiter.error = result

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/Dylan-Burns/outpost/node/internal/ai"
@@ -163,6 +164,10 @@ func (e *Engine) Pull(ctx context.Context, name string, progress func(done, tota
 	// The catalog's size is Ollama's, which differs a little from the
 	// file's: it bounds the download, and the SHA-256 proves the file.
 	if err := e.DL.FetchUpTo(ctx, it.URL, part, it.SHA256, limit, progress); err != nil {
+		if low := strings.ToLower(err.Error()); ctx.Err() == nil && (strings.Contains(low, "not enough disk space") || strings.Contains(low, "no space left")) {
+			os.Remove(part)
+			return jobs.ErrDiskFull
+		}
 		return err
 	}
 	return os.Rename(part, dest)

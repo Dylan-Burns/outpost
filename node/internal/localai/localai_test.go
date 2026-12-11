@@ -331,3 +331,15 @@ func TestPullChecksSpace(t *testing.T) {
 		t.Fatalf("Pull with no room: %v", err)
 	}
 }
+
+// The device fills while a model downloads through the app: the job is told
+// at once, with the message that says what to do.
+func TestPullWhenTheDeviceFills(t *testing.T) {
+	e, _, _ := setup(t, serveModel)
+	e.DL.Transfer = func(context.Context, string, string, int64, jobs.Progress) error {
+		return errors.New("not enough disk space on this device")
+	}
+	if err := e.Pull(context.Background(), "tiny:1b", nil); !errors.Is(err, jobs.ErrDiskFull) {
+		t.Fatalf("Pull on a full device: %v", err)
+	}
+}

@@ -113,7 +113,7 @@ func (m *Manager) Rebuild(ctx context.Context, files []string) error {
 	m.books = count
 	m.mu.Unlock()
 	if len(failed) > 0 {
-		return fmt.Errorf("could not add %s to the library", strings.Join(failed, ", "))
+		return &RebuildError{Files: failed}
 	}
 	return nil
 }

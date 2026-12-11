@@ -3,6 +3,7 @@ package kiwix
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"os"
@@ -25,6 +26,25 @@ type Engine interface {
 	// Serve runs the library's web server on 127.0.0.1:port until ctx ends
 	// or the server fails. It calls ready once the server has started.
 	Serve(ctx context.Context, port int, ready func()) error
+}
+
+// RebuildError names the archives the library could not add.
+type RebuildError struct {
+	Files []string // base names
+}
+
+func (e *RebuildError) Error() string {
+	return fmt.Sprintf("could not add %s to the library", strings.Join(e.Files, ", "))
+}
+
+// Has reports whether name is among the archives that were not added.
+func (e *RebuildError) Has(name string) bool {
+	for _, f := range e.Files {
+		if f == name {
+			return true
+		}
+	}
+	return false
 }
 
 // OpenError names the archives an engine could not open.
