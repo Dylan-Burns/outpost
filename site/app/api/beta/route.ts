@@ -1,7 +1,7 @@
 // Takes a request to join the app's beta: a first and last name and an email,
 // kept in the site's database until the beta ends (see /privacy).
 import { neon } from "@neondatabase/serverless";
-import { checkBetaRequest } from "@/lib/beta";
+import { checkBetaRequest, limitKey } from "@/lib/beta";
 
 export const dynamic = "force-dynamic";
 
@@ -17,14 +17,9 @@ const MAX_TRACKED = 10_000;
 const seen = new Map<string, number[]>();
 let lastSweep = 0;
 
-// One person on IPv6 may hold a whole /64; count it as one address.
-function key(ip: string): string {
-  return ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip;
-}
-
 function limited(ip: string): boolean {
   const now = Date.now();
-  const k = key(ip);
+  const k = limitKey(ip);
   const recent = (seen.get(k) ?? []).filter((t) => now - t < WINDOW_MS);
   recent.push(now);
   seen.delete(k); // re-inserted last, so the map's order is oldest first

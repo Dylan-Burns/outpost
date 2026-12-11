@@ -38,3 +38,17 @@ test("a missing name or a bad email is refused with a reason", () => {
 test("a bot filling the hidden field is let through but not kept", () => {
   assert.deepEqual(checkBetaRequest({ firstName: "A", lastName: "L", email: "a@b.co", website: "http://spam" }), { ok: true, spam: true });
 });
+
+test("addresses are grouped by what one person holds", async () => {
+  const { limitKey } = await import("./beta.ts");
+  // One IPv6 /64, however it is written.
+  const same = ["2001:db8:0:0:1:2:3:4", "2001:db8::5", "2001:DB8:0:0::1", "2001:0db8:0000:0000:ffff::"];
+  for (const ip of same) assert.equal(limitKey(ip), "2001:db8:0:0", ip);
+  assert.notEqual(limitKey("2001:db8:0:1::1"), limitKey("2001:db8::1"));
+  // IPv4, plain or mapped into IPv6, is one address.
+  assert.equal(limitKey("203.0.113.9"), "203.0.113.9");
+  assert.equal(limitKey("::ffff:203.0.113.9"), "203.0.113.9");
+  assert.equal(limitKey("::ffff:cb00:7109"), "203.0.113.9");
+  // Anything that is not an address shares one key, so it cannot dodge the limit.
+  for (const bad of ["", "unknown", "1:2:3", "::1::2", "g::1", "1.2.3", "2001:db8::%eth0", "1:2:3:4:5:6:7:8:9"]) assert.equal(limitKey(bad), "other", bad);
+});
