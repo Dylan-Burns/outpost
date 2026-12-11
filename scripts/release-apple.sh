@@ -8,6 +8,8 @@
 #   OUTPOST_ASC_KEY_ID  an App Store Connect API key's ID, whose file is
 #                       ~/.config/outpost-release/AuthKey_<ID>.p8
 #   OUTPOST_ASC_ISSUER  that key's issuer ID
+# The two key settings are read from ~/.config/outpost-release/app-store-connect
+# (lines OUTPOST_ASC_KEY_ID=... and OUTPOST_ASC_ISSUER=...) when not set.
 # The iPhone and iPad app and the Mac app are uploaded as one app record.
 # Nothing here goes into the repository; nothing in CI holds these.
 set -euo pipefail
@@ -18,6 +20,11 @@ APP="$ROOT/app"
 need() { [ -n "${!1:-}" ] || { echo "$1 is not set (see the top of this script, and app/BLOCKERS.md)" >&2; exit 1; }; }
 TEAM_FILE="$HOME/.config/outpost-release/apple-team"
 if [ -z "${OUTPOST_TEAM:-}" ] && [ -f "$TEAM_FILE" ]; then OUTPOST_TEAM="$(tr -d '[:space:]' < "$TEAM_FILE")"; fi
+ASC_FILE="$HOME/.config/outpost-release/app-store-connect"
+if [ -f "$ASC_FILE" ]; then
+  [ -n "${OUTPOST_ASC_KEY_ID:-}" ] || OUTPOST_ASC_KEY_ID="$(sed -n 's/^OUTPOST_ASC_KEY_ID=//p' "$ASC_FILE")"
+  [ -n "${OUTPOST_ASC_ISSUER:-}" ] || OUTPOST_ASC_ISSUER="$(sed -n 's/^OUTPOST_ASC_ISSUER=//p' "$ASC_FILE")"
+fi
 need OUTPOST_TEAM
 need OUTPOST_ASC_KEY_ID
 need OUTPOST_ASC_ISSUER
