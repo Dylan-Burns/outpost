@@ -43,7 +43,8 @@ export default function Home() {
                       On Windows, one line in PowerShell: <Link href="/install#windows">see how</Link>.{" "}
                     </>
                   ) : null}
-                  On iPhone and iPad, the <Link href="/install#app">Outpost app</Link> is in beta, coming to the App Store.
+                  On iPhone and iPad, the <Link href="/install#app">Outpost app</Link> is in beta, coming to the App Store:{" "}
+                  <Link href="/beta">request beta access</Link>.
                 </p>
               </div>
             </div>
@@ -314,7 +315,7 @@ export default function Home() {
             <p>
               <strong>Only have an iPhone or iPad?</strong> The Outpost app makes the phone or tablet the Outpost itself, with no other
               computer: it downloads the library, maps and an AI model sized to the device, and works with no signal. It is in beta and coming
-              to the App Store; the <Link href="/install#app">install guide</Link> will link to it.
+              to the App Store. <Link href="/beta">Request beta access</Link> to try it now.
             </p>
             <p>
               <strong>Power cuts?</strong> A small solar panel and battery keep a mini PC (15–35 W) running. Add a Wi-Fi router and everyone

@@ -236,6 +236,11 @@ export default function Install() {
               Terminal, passwords or setup codes. It is being tested now; this page will link to it in the App Store when it is there.
             </p>
             <p>
+              <Link href="/beta" className="btn">
+                Request beta access
+              </Link>
+            </p>
+            <p>
               Until then, an iPhone or iPad can use an Outpost on a computer, as above: open its address in Safari, then{" "}
               <strong>Add to Home Screen</strong>.
             </p>

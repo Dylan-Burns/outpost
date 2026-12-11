@@ -688,3 +688,19 @@ table.hw { width: calc(100% + 2 * var(--pad)); margin: 0 calc(-1 * var(--pad)); 
 .ix-outpost button { appearance: none; border: 0; border-left: 1px solid var(--fg); border-radius: 0; background: var(--fg); color: var(--bg); font: 700 0.66rem var(--mono); letter-spacing: 0.14em; text-transform: uppercase; padding: 0 1.25rem; cursor: pointer; }
 .ix-outpost small { display: block; margin-top: 0.5rem; font-size: 0.8rem; color: var(--dim); }
 .ix-open { display: inline-flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; }
+
+/* --- beta request form (/beta) --- */
+.beta-form { display: grid; gap: 1rem; max-width: 34rem; }
+.beta-form label { display: grid; gap: 0.35rem; }
+.beta-names { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.beta-form input { appearance: none; width: 100%; font: inherit; font-size: 1rem; padding: 0.7rem 0.8rem; border: 1px solid var(--fg); border-radius: 0; background: var(--bg); color: var(--fg); }
+.beta-form input:focus { outline: 2px solid var(--fg); outline-offset: 2px; }
+.beta-form .btn { justify-self: start; cursor: pointer; }
+.beta-form .btn:disabled { opacity: 0.6; cursor: wait; }
+.beta-trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.beta-error { margin: 0; padding: 0.6rem 0.8rem; border: 1px solid var(--fg); }
+.beta-small { margin: 0; font-size: 0.82rem; color: var(--dim); }
+.beta-done { max-width: 34rem; padding: 1.25rem 1.4rem; border: 1px solid var(--fg); }
+.beta-done h2 { margin-top: 0; }
+@media (max-width: 520px) { .beta-names { grid-template-columns: 1fr; } }
+.prose.beta-page { padding: 2.5rem 0 clamp(4rem, 8vw, 6rem); }

@@ -13,7 +13,10 @@ export default function Privacy() {
       <div className="page-head">
         <div className="wrap">
           <h1>Privacy</h1>
-          <p className="lede">Outpost has no accounts, no analytics and no advertising. Nothing about you is collected, by us or by anyone through us.</p>
+          <p className="lede">
+            Outpost has no accounts, no analytics and no advertising. The app and Outpost on a computer collect nothing about you. The only thing
+            this website keeps is what you give if you ask to join the beta.
+          </p>
         </div>
       </div>
       <section>
@@ -47,6 +50,16 @@ export default function Privacy() {
               to their servers. You can turn off looking for new titles under Settings, and Outpost then connects to nothing until you download
               something.
             </p>
+            <h2 id="beta">If you ask to join the beta</h2>
+            <p>
+              The <Link href="/beta">beta form</Link> on this website asks for your first and last name and your email. They are used only to
+              send you an invitation from Apple&apos;s TestFlight, are kept in this website&apos;s database (Neon, through Vercel, which hosts the
+              site), are never shared or sold, and are deleted when the beta ends. To have them deleted sooner, write privately as the{" "}
+              <a href={`${REPO}/blob/main/SECURITY.md`}>security policy</a> describes; please don&apos;t post your email in a public issue. Once
+              invited, TestFlight is Apple&apos;s service and Apple&apos;s privacy policy applies to it.
+            </p>
+            <p>This website keeps nothing else about you: no cookies, no analytics.</p>
+
             <h2 id="check">Checking this</h2>
             <p>
               Outpost is free software, so none of this has to be taken on trust: <a href={REPO}>its source is public</a>. The app&apos;s privacy
