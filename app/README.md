@@ -68,4 +68,6 @@ folder that read can wait forever, so a failing test hangs instead of failing.
 simulator (iOS 26.5) and on an Intel Mac (macOS 26): the Water Treatment Library (21 MB) and the world map
 (45 MB, cut inside the app from the Protomaps planet build) downloaded and were checked; the library opened
 the archive; a search found its home page; the reader showed it with the reader's pass; the map file served
-range requests. Not yet tried on a physical iPhone: that needs a developer team (`BLOCKERS.md`, B1).
+range requests. On a physical iPhone, 2026-12-10: an iPhone 17 Pro Max (iPhone18,2) on iOS 26.6.1, signed with the
+maintainer's team; the whole suite passed there (53 tests, the milestone over the phone's own internet
+connection, llama.cpp's test model answering on the device).
