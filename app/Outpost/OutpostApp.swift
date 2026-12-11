@@ -9,17 +9,31 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         BackgroundTransfers.shared.finishedEvents = completionHandler
     }
 }
+#else
+/// On a Mac, closing the last window quits Outpost, which stops the node.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
 #endif
 
 @main
 struct OutpostApp: App {
     #if os(iOS)
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    #else
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     #endif
     @State private var node = NodeController()
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
+        mainWindow
+        #if os(macOS)
+        readerWindows
+        #endif
+    }
+
+    private var mainWindow: some Scene {
         WindowGroup {
             DashboardView()
                 .environment(node)
@@ -46,14 +60,27 @@ struct OutpostApp: App {
                     default: break
                     }
                 }
+                #else
+                .frame(minWidth: 900, minHeight: 600)
                 #endif
         }
+        .commands { OutpostCommands(node: node) }
         #if os(macOS)
+        .defaultSize(width: 1240, height: 860)
+        #endif
+    }
+
+    #if os(macOS)
+    /// On a Mac, each page of the library opens in a window of its own.
+    private var readerWindows: some Scene {
         WindowGroup("Library", for: ReaderPage.self) { $page in
             if let page {
                 ReaderView(page: page).environment(node)
+                    .frame(minWidth: 520, minHeight: 480)
             }
         }
-        #endif
+        .defaultSize(width: 900, height: 820)
+        .commands { OutpostCommands(node: node) }
     }
+    #endif
 }

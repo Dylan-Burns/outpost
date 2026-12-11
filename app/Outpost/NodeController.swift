@@ -16,6 +16,8 @@ final class NodeController {
     private(set) var failure: String?
     /// A short message for the person: what happened to a file they opened.
     var notice: String?
+    /// The menu asked for a ZIM file to be chosen (iPad with a keyboard).
+    var wantsZIM = false
     /// Changes each time the addresses move, so web views can follow.
     private(set) var generation = 0
 

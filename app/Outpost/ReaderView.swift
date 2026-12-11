@@ -28,6 +28,8 @@ struct ReaderPage: Identifiable, Hashable, Codable {
 /// reader's pass, with back, forward, find, share and close.
 struct ReaderView: View {
     let page: ReaderPage
+    /// Closes the reader when it is a column beside the dashboard.
+    var onClose: (() -> Void)?
     @Environment(NodeController.self) private var node
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
@@ -36,25 +38,27 @@ struct ReaderView: View {
     @State private var title = ""
     @State private var canGoBack = false
     @State private var canGoForward = false
+    @State private var finding = false
 
     var body: some View {
         NavigationStack {
-            Group {
+            VStack(spacing: 0) {
+                if finding {
+                    FindBar(actions: webView.map { PageActions(webView: $0, home: nil) }, shown: $finding)
+                    Divider()
+                }
                 if let configuration, let library = node.libraryURL, let url = page.url(on: library) {
                     WebView(url: url, configuration: configuration,
                             router: LinkRouter(dashboard: node.dashboardURL, library: node.libraryURL, inReader: true),
                             openOutside: { openURL($0) },
-                            onCreate: { view in
-                                #if os(iOS)
-                                view.isFindInteractionEnabled = true
-                                #endif
-                                webView = view
-                            })
+                            onCreate: { webView = $0 })
                         .ignoresSafeArea(.container, edges: .bottom)
                 } else {
-                    ProgressView()
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
+            .focusedSceneValue(\.pageActions, webView.map { PageActions(webView: $0, home: nil) })
+            .focusedSceneValue(\.showFind, $finding)
             .navigationTitle(title)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -82,28 +86,24 @@ struct ReaderView: View {
         ToolbarItemGroup(placement: .navigation) {
             Button { webView?.goBack() } label: { Label("Back", systemImage: "chevron.backward") }
                 .disabled(!canGoBack)
-                .keyboardShortcut("[", modifiers: .command)
             Button { webView?.goForward() } label: { Label("Forward", systemImage: "chevron.forward") }
                 .disabled(!canGoForward)
-                .keyboardShortcut("]", modifiers: .command)
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            #if os(iOS)
-            Button { webView?.findInteraction?.presentFindNavigator(showingReplace: false) } label: {
-                Label("Find on Page", systemImage: "magnifyingglass")
-            }
-            .keyboardShortcut("f", modifiers: .command)
-            #endif
+            Button { finding.toggle() } label: { Label("Find on Page", systemImage: "magnifyingglass") }
             if let webView {
                 ShareLink(item: PagePDF(webView: webView, title: title),
                           preview: SharePreview(title.isEmpty ? "Outpost page" : title)) {
                     Label("Share as PDF", systemImage: "square.and.arrow.up")
                 }
             }
-            #if os(iOS)
-            Button { dismiss() } label: { Label("Close", systemImage: "xmark") }
-                .keyboardShortcut(.cancelAction)
-            #endif
+            if let onClose {
+                Button { onClose() } label: { Label("Close", systemImage: "xmark") }
+            } else {
+                #if os(iOS)
+                Button { dismiss() } label: { Label("Close", systemImage: "xmark") }
+                #endif
+            }
         }
     }
 

@@ -532,7 +532,7 @@ export function Settings({ status, refresh }: { status: Status; refresh: () => v
               <tr><td>Processor</td><td>{sys.system.cpu || "unknown"} · {sys.system.cores} cores</td></tr>
               <tr><td>{app ? "Memory for Outpost" : "Memory"}</td><td class="mono">{bytes(sys.system.memBytes)}</td></tr>
               {!app && <tr><td>Graphics</td><td>{sys.system.gpu || "none detected"}</td></tr>}
-              <tr><td>Storage</td><td><span class="mono">{bytes(sys.disk.free)}</span> free of <span class="mono">{bytes(sys.disk.total)}</span><div class="small muted">{sys.disk.path}</div></td></tr>
+              <tr><td>Storage</td><td><span class="mono">{bytes(sys.disk.free)}</span> free of <span class="mono">{bytes(sys.disk.total)}</span><div class="small muted">{sys.disk.path}{status.embedded && status.deviceKind === "Mac" && <> · <a href="outpost-app:show-data">Show in Finder</a></>}</div></td></tr>
               <tr><td>Running for</td><td>{duration(sys.system.uptimeSeconds) || "just started"}</td></tr>
             </tbody></table>
           )}
