@@ -84,4 +84,6 @@ Airplane Mode and use Library, Search and Maps. The assistant needs its model fi
 
 ## Screenshots
 Made from the simulators at the sizes App Store Connect asks for: iPhone 6.9" (1320×2868), iPad 13"
-(2064×2752), Mac (2880×1800). See `app/AppStore/screenshots/` once made.
+(2064×2752), Mac (2880×1800). iPhone and iPad sets are in `app/AppStore/screenshots/` (Home, Library, an offline
+map), made with `ScreenshotSetupTests` (a small real library and the Washington, D.C. map) and `OUTPOST_START_PATH`.
+Still to make: the Mac set, and an Assistant picture from a real device (the simulators cannot run models).
