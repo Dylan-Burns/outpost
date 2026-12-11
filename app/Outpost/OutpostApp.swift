@@ -15,6 +15,9 @@ struct OutpostApp: App {
                     if !Device.underTest { await node.start() }
                 }
                 #if os(iOS)
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                    node.freeMemory()
+                }
                 // iOS takes the listening sockets of an app in the background:
                 // the node lets go of them, and listens again on return.
                 .onChange(of: phase) { _, phase in

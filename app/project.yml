@@ -89,6 +89,10 @@ targets:
     sources:
       - path: OutpostTests
         excludes: ["Fixtures/*.py"]
+      # The model runner's test model, fetched by scripts/build-apple.sh.
+      - path: build/test-model
+        optional: true
+        buildPhase: resources
     dependencies:
       - target: Outpost
     settings:

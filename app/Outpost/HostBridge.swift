@@ -37,15 +37,46 @@ final class HostBridge: NSObject, MobileHostProtocol, @unchecked Sendable {
 
     // MARK: Models (llama.cpp)
 
+    #if targetEnvironment(simulator)
+    // llama.cpp has no simulator build: the node is told models cannot run
+    // here (Config.hasLLM), and shows Outpost's notes only.
+    static let canRunModels = false
+
     func llmLoad(_ path: String?, contextTokens: Int) throws {
-        throw HostError.notYet("The model runner")
+        throw HostError.failed("The assistant cannot run in the simulator.")
     }
 
     func llmUnload() {}
 
     func llmChat(_ messagesJSON: String?, optionsJSON: String?, sink: MobileTokenSinkProtocol?) throws {
-        throw HostError.notYet("The model runner")
+        throw HostError.failed("The assistant cannot run in the simulator.")
     }
+
+    func interruptModel() {}
+    #else
+    static let canRunModels = true
+    let llama = LlamaBridge()
+
+    func llmLoad(_ path: String?, contextTokens: Int) throws {
+        try llama.load(path: path ?? "", contextTokens: contextTokens)
+    }
+
+    func llmUnload() {
+        llama.unload()
+    }
+
+    func llmChat(_ messagesJSON: String?, optionsJSON: String?, sink: MobileTokenSinkProtocol?) throws {
+        try llama.chat(messagesJSON: messagesJSON ?? "[]", optionsJSON: optionsJSON ?? "{}") { sink?.token($0) ?? false }
+    }
+
+    /// Stops an answer at once, before the node unloads the model.
+    func interruptModel() {
+        llama.interrupt()
+    }
+    #endif
+
+    /// What runs the models, as Settings shows it.
+    static let modelRunnerName = "llama.cpp b13146"
 }
 
 /// Hands an error back to the node through an Objective-C error pointer.

@@ -45,8 +45,9 @@ final class NodeController {
         cfg.site = ProcessInfo.processInfo.environment["OUTPOST_SITE"] ?? ""
         cfg.deviceName = Device.name
         cfg.deviceKind = Device.kind
-        cfg.memBytes = 0
-        cfg.hasLLM = false
+        cfg.memBytes = MemoryBudget.allowance()
+        cfg.hasLLM = HostBridge.canRunModels
+        cfg.llmName = HostBridge.modelRunnerName
         let host = self.host
         let dir = dataDir
         let result: Result<MobileNode, Error> = await Task.detached(priority: .userInitiated) {
@@ -85,6 +86,13 @@ final class NodeController {
         }.value
         if let error { failure = error.localizedDescription }
         readURLs()
+    }
+
+    /// The system is short of memory: stop any answer and free the model.
+    func freeMemory() {
+        host.interruptModel()
+        guard let node else { return }
+        Task.detached { node.freeMemory() }
     }
 
     func stop() {

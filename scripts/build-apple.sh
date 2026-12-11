@@ -68,4 +68,9 @@ mkdir -p "$CACHE/llama"
 (cd "$CACHE/llama" && unzip -q "$CACHE/llama-$LLAMA_TAG.zip")
 mv "$CACHE/llama/build-apple/llama.xcframework" "$FW/"
 
+echo "==> the test model"
+fetch "$TEST_MODEL_URL" "$TEST_MODEL_SHA256" "test-model.gguf"
+mkdir -p "$APP/build/test-model"
+cp "$CACHE/test-model.gguf" "$APP/build/test-model/test-model.gguf"
+
 project
