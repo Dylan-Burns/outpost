@@ -57,8 +57,13 @@ to tell me (or do) to clear it. Tick the box when it is done.
   "codesign wants to sign using key … in your keychain". Enter your Mac password and click **Always Allow**, and
   later releases will not ask again. (A test export overnight stopped at that dialog; I ended it, since its
   build predated the last fixes.)
-- [ ] **B9. Mac screenshots (unlock the Mac).** The Mac's screen locked overnight, and a Mac app under test
-  cannot start while it is locked, so the Mac App Store screenshots (2880×1800) are not made yet. The Mac suite
-  itself passed (66 tests) before it locked. Once it is unlocked I make them with `ScreenshotSetupTests`, as
-  for the iPhone and iPad.
+- [ ] **B9. Mac screenshots and the Mac test rerun (two dialogs on the Mac).** The screen is unlocked, but two
+  dialogs are open in front of everything, and the Mac app under test cannot start past them ("The test runner
+  hung before establishing connection"):
+  1. "codesign wants to access key "dist" in your keychain". It is left over from the App Store export I stopped
+     overnight. Click **Deny** (nothing is waiting for it now; the real release run will ask again, see B8).
+  2. A macOS "Open Anyway / Don't Open" prompt behind it. Click **Open Anyway** if it names Outpost or its test
+     runner.
+  Then I rerun `scripts/test-apple.sh mac` (it passed 66/0 before the library-address fix) and make the Mac App
+  Store screenshots (2880×1800) with `ScreenshotSetupTests`, as for the iPhone and iPad.
 
