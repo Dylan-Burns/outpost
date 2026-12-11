@@ -1,4 +1,5 @@
 import XCTest
+import WebKit
 @testable import Outpost
 
 @MainActor
@@ -22,6 +23,43 @@ final class LifecycleTests: XCTestCase {
             let (code, _) = try await api.request("GET", "/api/status")
             XCTAssertEqual(code, 200, "round \(round): the dashboard does not answer after returning")
         }
+    }
+
+    /// Leaving the screen while the node is still starting: it is suspended
+    /// as soon as it has started (iOS would take its sockets), and coming
+    /// back finds it answering.
+    func testBackgroundWhileStarting() async throws {
+        let node = NodeController(dataDir: temporaryFolder(self))
+        defer { node.stop() }
+        let starting = Task { await node.start() }
+        await Task.yield()
+        await node.suspend()
+        await starting.value
+        let api = try NodeAPI(node)
+        let asleep = try? await api.request("GET", "/api/status")
+        XCTAssertNotEqual(asleep?.0, 200, "the node was left listening in the background")
+        await node.resume()
+        let (code, _) = try await NodeAPI(node).request("GET", "/api/status")
+        XCTAssertEqual(code, 200, "the dashboard does not answer after returning")
+    }
+
+    /// The dashboard asked for while the node is not listening (its page's
+    /// process was ended while the app was away) loads once it is.
+    func testTheDashboardLoadsOnceTheNodeListens() async throws {
+        let port = freePort()
+        let url = URL(string: "http://127.0.0.1:\(port)/")!
+        let coordinator = WebView(url: url, configuration: WKWebViewConfiguration(), router: LinkRouter(dashboard: url, library: nil)).makeCoordinator()
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        view.navigationDelegate = coordinator
+        coordinator.load(view)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        let server = try ChunkServer(routes: ["/": ("text/html", ["<p>dashboard</p>"], 0)], port: port)
+        _ = try await server.start()
+        defer { server.stop() }
+        try await waitUntil("the dashboard to load", timeout: 15) {
+            (try? await view.evaluateJavaScript("document.body ? document.body.innerText : ''") as? String) == "dashboard"
+        }
+        withExtendedLifetime(coordinator) {} // the web view holds its delegate weakly
     }
 
     /// A reader window remembers the page, not the address: the ports change

@@ -25,6 +25,8 @@ final class NodeController {
     @ObservationIgnored let host: HostBridge
     @ObservationIgnored private(set) var node: MobileNode?
     @ObservationIgnored private var starting = false
+    /// The app left the screen while the node was starting.
+    @ObservationIgnored private var suspendWhenStarted = false
     /// The last suspend or resume: each waits for the one before, so a quick
     /// trip to the background and back always ends listening.
     @ObservationIgnored private var transition: Task<Void, Never>?
@@ -99,6 +101,11 @@ final class NodeController {
         case .success(let node):
             self.node = node
             failure = nil
+            if suspendWhenStarted {
+                // The app left the screen while the node started.
+                suspendWhenStarted = false
+                await suspend()
+            }
             readURLs()
             let early = waitingToOpen
             waitingToOpen = []
@@ -110,11 +117,14 @@ final class NodeController {
 
     /// The app is leaving the screen: iOS will take its listening sockets.
     func suspend() async {
+        // Still starting: it suspends as soon as it has started.
+        if node == nil && starting { suspendWhenStarted = true }
         await inOrder("suspend") { node in node.suspend(); return nil }
     }
 
     /// The app is back: listen again, perhaps at new addresses.
     func resume() async {
+        suspendWhenStarted = false
         let error = await inOrder("resume") { node in
             do { try node.resume(); return nil } catch { return error }
         }

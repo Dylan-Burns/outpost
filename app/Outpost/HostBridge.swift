@@ -50,6 +50,14 @@ final class HostBridge: NSObject, MobileHostProtocol, @unchecked Sendable {
         if let partPath { transfers.cancel(partPath: partPath) }
     }
 
+    func transferHeld(_ partPath: String?) -> Int64 {
+        partPath.map { transfers.held(partPath: $0) } ?? 0
+    }
+
+    func transferDiscard(_ partPath: String?) {
+        if let partPath { transfers.discard(partPath: partPath) }
+    }
+
     // MARK: Models (llama.cpp)
 
     #if targetEnvironment(simulator)
@@ -68,6 +76,8 @@ final class HostBridge: NSObject, MobileHostProtocol, @unchecked Sendable {
     }
 
     func interruptModel() {}
+
+    func llmInterrupt() {}
     #else
     static let canRunModels = true
     let llama = LlamaBridge()
@@ -86,6 +96,12 @@ final class HostBridge: NSObject, MobileHostProtocol, @unchecked Sendable {
 
     /// Stops an answer at once, before the node unloads the model.
     func interruptModel() {
+        llama.interrupt()
+    }
+
+    /// The node stops an answer before it unloads the model (the app is
+    /// leaving the screen, or short of memory).
+    func llmInterrupt() {
         llama.interrupt()
     }
     #endif

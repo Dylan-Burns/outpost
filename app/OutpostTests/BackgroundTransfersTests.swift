@@ -95,6 +95,38 @@ final class BackgroundTransfersTests: XCTestCase {
         XCTAssertEqual(try String(contentsOfFile: part, encoding: .utf8), "one two three")
     }
 
+    /// What the system holds of a file is counted: a transfer under way,
+    /// and resume data kept for one.
+    func testHeld() throws {
+        let t = transfers()
+        let dir = temporaryFolder(self)
+        let kept = dir.appendingPathComponent("kept.part").path
+        let plist = try PropertyListSerialization.data(fromPropertyList: ["NSURLSessionResumeBytesReceived": 1234], format: .binary, options: 0)
+        try plist.write(to: URL(fileURLWithPath: kept + ".resume"))
+        XCTAssertEqual(t.held(partPath: kept), 1234)
+        XCTAssertEqual(t.held(partPath: dir.appendingPathComponent("none.part").path), 0)
+
+        let part = dir.appendingPathComponent("slow.part").path
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async { _ = try? t.transfer(url: self.url("/slow"), to: part, size: 0) { _, _ in }; done.signal() }
+        Thread.sleep(forTimeInterval: 1.6)
+        XCTAssertGreaterThan(t.held(partPath: part), 0, "a transfer under way holds nothing")
+        XCTAssertEqual(done.wait(timeout: .now() + 20), .success)
+    }
+
+    /// Discarding stops the transfer and keeps nothing to resume it.
+    func testDiscard() throws {
+        let t = transfers()
+        let part = temporaryFolder(self).appendingPathComponent("slow.part").path
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1.0) { t.discard(partPath: part) }
+        XCTAssertThrowsError(try t.transfer(url: url("/slow"), to: part, size: 0) { _, _ in })
+        Thread.sleep(forTimeInterval: 0.5) // the system's report of the cancel
+        for leftover in [part, part + ".resume", part + ".resume-url"] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: leftover), leftover)
+        }
+        XCTAssertEqual(t.held(partPath: part), 0)
+    }
+
     /// A full device is reported in the words the node recognises.
     func testAFullDeviceIsNamed() {
         for error in [NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC)),

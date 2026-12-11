@@ -48,6 +48,7 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
     private var cancelledAt: [String: Date] = [:]
     private var arrived: Set<String> = []       // files moved into place, not yet reported
     private var failures: [String: Error] = [:] // set before the task completes
+    private var discarded: Set<String> = []     // cancelled for good: keep no resume data
     /// How many transfers this object has started: for tests.
     private(set) var tasksStarted = 0
     /// Called once the system has delivered every event for the session
@@ -98,6 +99,41 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
         }
     }
 
+    /// How many bytes of `partPath` the system holds: a transfer under way,
+    /// or the resume data kept for one.
+    func held(partPath: String) -> Int64 {
+        lock.lock()
+        let task = tasks[partPath]
+        lock.unlock()
+        if let task { return max(task.countOfBytesReceived, 0) }
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: partPath + ".resume")),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let n = plist["NSURLSessionResumeBytesReceived"] as? Int64 else { return 0 }
+        return max(n, 0)
+    }
+
+    /// Stops the transfer into `partPath` and drops what it holds: the file
+    /// is no longer wanted. A transfer the system carried on with while the
+    /// app was closed, not yet joined, is found and stopped too.
+    func discard(partPath: String) {
+        lock.lock()
+        let task = tasks[partPath]
+        if task == nil { cancelledAt[partPath] = Date() }
+        failures[partPath] = Failed(message: "The download was cancelled.")
+        discarded.insert(partPath)
+        lock.unlock()
+        task?.cancel()
+        Self.dropResume(partPath)
+        session.getAllTasks { all in
+            all.filter { $0.taskDescription == partPath && $0 !== task }.forEach { $0.cancel() }
+        }
+    }
+
+    private static func dropResume(_ partPath: String) {
+        try? FileManager.default.removeItem(atPath: partPath + ".resume")
+        try? FileManager.default.removeItem(atPath: partPath + ".resume-url")
+    }
+
     private func start(url: URL, partPath: String, size: Int64) {
         // A transfer the system is already doing for this file (the app was
         // closed and started again) is joined, not started twice.
@@ -110,6 +146,13 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
         listed.wait()
         lock.lock()
         starting.remove(partPath)
+        // The transfer being joined finished while it was looked for: its
+        // waiters have their answer, and nothing more is needed.
+        if waiters[partPath]?.isEmpty ?? true {
+            lock.unlock()
+            return
+        }
+        discarded.remove(partPath) // wanted again
         if cancelledAt.removeValue(forKey: partPath) != nil {
             let list = waiters.removeValue(forKey: partPath) ?? []
             failures[partPath] = nil
@@ -197,7 +240,10 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let part = task.taskDescription else { return }
-        if let data = (error as NSError?)?.userInfo[NSURLSessionDownloadTaskResumeData] as? Data, let url = task.originalRequest?.url {
+        lock.lock()
+        let keep = !discarded.contains(part)
+        lock.unlock()
+        if keep, let data = (error as NSError?)?.userInfo[NSURLSessionDownloadTaskResumeData] as? Data, let url = task.originalRequest?.url {
             Self.saveResume(data, url: url, partPath: part)
         }
         lock.lock()

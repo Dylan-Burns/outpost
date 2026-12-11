@@ -420,3 +420,49 @@ func TestChatAsksNotToThink(t *testing.T) {
 		t.Fatalf("options passed to the runner: %s", r.opts[0])
 	}
 }
+
+// A model download the system already holds part of needs room only for
+// the rest.
+func TestPullResumedNeedsRoomOnlyForTheRest(t *testing.T) {
+	e, _, _ := setup(t, serveModel)
+	e.Free = func(string) (uint64, uint64, error) { return 1 << 20, 1 << 30, nil }
+	e.DL.HeldBy = func(string) int64 { return 1 << 40 }
+	if err := e.Pull(context.Background(), "tiny:1b", nil); err != nil && strings.Contains(err.Error(), "not enough disk space") {
+		t.Fatalf("Pull with most of the model already held: %v", err)
+	}
+}
+
+// readingRunner is reading a long prompt in, which only an interrupt stops.
+type readingRunner struct {
+	fakeRunner
+	reading     chan struct{}
+	interrupted chan struct{}
+	once        sync.Once
+}
+
+func (r *readingRunner) Chat(string, string, func(string) bool) error {
+	close(r.reading)
+	<-r.interrupted
+	return nil
+}
+
+func (r *readingRunner) Interrupt() { r.once.Do(func() { close(r.interrupted) }) }
+
+// Leaving the screen while a long question is read in stops the reading at
+// once, rather than after it (the prompt can take many seconds).
+func TestUnloadInterruptsTheRunner(t *testing.T) {
+	e, _, _ := setup(t, serveModel)
+	e.Pull(context.Background(), "tiny:1b", nil)
+	r := &readingRunner{reading: make(chan struct{}), interrupted: make(chan struct{})}
+	e.Run = r
+	go e.Chat(context.Background(), "tiny:1b", nil, func(string) error { return nil })
+	<-r.reading
+	done := make(chan struct{})
+	go func() { e.UnloadFor(ErrLeftScreen); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		r.Interrupt() // let the test end
+		t.Fatal("UnloadFor waited for the prompt to be read in")
+	}
+}

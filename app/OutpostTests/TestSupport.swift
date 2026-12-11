@@ -103,10 +103,11 @@ final class ChunkServer {
     private let routes: [String: (type: String, chunks: [String], gap: TimeInterval)]
     private let queue = DispatchQueue(label: "chunk-server")
 
-    init(routes: [String: (type: String, chunks: [String], gap: TimeInterval)]) throws {
+    init(routes: [String: (type: String, chunks: [String], gap: TimeInterval)], port: Int? = nil) throws {
         self.routes = routes
         let params = NWParameters.tcp
-        params.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
+        params.allowLocalEndpointReuse = true
+        params.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: port.flatMap { NWEndpoint.Port(rawValue: UInt16($0)) } ?? .any)
         listener = try NWListener(using: params)
         listener.newConnectionHandler = { [weak self] conn in self?.serve(conn) }
     }

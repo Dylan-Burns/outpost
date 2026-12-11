@@ -49,6 +49,25 @@ type Downloader struct {
 	// system, which carries on while the phone is locked. The downloader
 	// still checks the size and SHA-256 of what arrives.
 	Transfer func(ctx context.Context, url, partPath string, size int64, progress Progress) error
+	// HeldBy reports how many bytes of partPath the system's transfer holds
+	// (running, or kept to resume), which are not in the .part file.
+	HeldBy func(partPath string) int64
+	// Discard stops the system's transfer to partPath and drops what it
+	// holds: the item is no longer wanted.
+	Discard func(partPath string)
+}
+
+// Held is how much of partPath has arrived: the .part file, and what the
+// system's transfer holds.
+func (d *Downloader) Held(partPath string) int64 {
+	var n int64
+	if st, err := os.Stat(partPath); err == nil {
+		n = st.Size()
+	}
+	if d != nil && d.HeldBy != nil {
+		n += d.HeldBy(partPath)
+	}
+	return n
 }
 
 // NewDownloader returns a downloader whose redirects must stay on https.

@@ -59,8 +59,32 @@ struct WebView {
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            // The page's process was ended (memory): load it again.
-            webView.reload()
+            // The page's process was ended (memory): load it again. If the
+            // node is not listening yet (the app is away, or just back), the
+            // load fails and is tried again below.
+            if webView.url == nil { webView.load(URLRequest(url: parent.url)) } else { webView.reload() }
+        }
+
+        private var retries = 0
+
+        func webView(_ webView: WKWebView, didFinish _: WKNavigation!) { retries = 0 }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation _: WKNavigation!, withError error: Error) {
+            // Outpost's own page, and nothing listening there yet: the node
+            // is suspended or starting. Try again, more slowly each time.
+            let e = error as NSError
+            let unreachable = [NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost, NSURLErrorTimedOut]
+            guard e.domain == NSURLErrorDomain, unreachable.contains(e.code) else { return }
+            let failing = e.userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? parent.url
+            guard failing.host == parent.url.host else { return }
+            retries += 1
+            let delay = min(0.5 * Double(retries), 3)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak webView] in
+                guard let self, let webView, webView.url == nil || webView.url?.host == self.parent.url.host else { return }
+                // The node may be back on another port: then the dashboard's own.
+                let url = failing.port == self.parent.url.port ? failing : self.parent.url
+                webView.load(URLRequest(url: url))
+            }
         }
     }
 

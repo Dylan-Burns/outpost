@@ -695,11 +695,7 @@ func (m *Manager) installZim(ctx context.Context, job state.Job, it *catalog.Ite
 	if err != nil {
 		return errPermanent{err}
 	}
-	have := int64(0)
-	if st, err := os.Stat(part); err == nil {
-		have = st.Size()
-	}
-	if err := m.checkSpace(it.Size - have); err != nil {
+	if err := m.checkSpace(max(it.Size-m.DL.Held(part), 0)); err != nil {
 		return err
 	}
 	// The job reads "starting" until fetch reports what it is really doing.
@@ -923,6 +919,9 @@ func (m *Manager) remove(ctx context.Context, job state.Job) error {
 		// Not installed: clean up any partial download.
 		if it := m.Catalog().Item(job.ItemID); it != nil && it.File != "" {
 			if p, err := fsutil.Within(m.Paths.Downloads, it.File+".part"); err == nil {
+				if m.DL != nil && m.DL.Discard != nil {
+					m.DL.Discard(p) // the system's transfer, and what it kept
+				}
 				os.Remove(p)
 				os.Remove(p + ".resume") // what the Apple app kept to resume it
 				os.Remove(p + ".resume-url")

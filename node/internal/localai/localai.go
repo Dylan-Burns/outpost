@@ -33,6 +33,10 @@ type Runner interface {
 	Chat(messagesJSON, optionsJSON string, onToken func(string) bool) error
 }
 
+// Interrupter is a Runner that can stop an answer from any goroutine; the
+// stop holds until a model is loaded again.
+type Interrupter interface{ Interrupt() }
+
 // Engine is an ai.Engine for model files on the device.
 type Engine struct {
 	Dir     string // where model files are kept
@@ -168,10 +172,7 @@ func (e *Engine) Pull(ctx context.Context, name string, progress func(done, tota
 	if free == nil {
 		free = fsutil.DiskSpace
 	}
-	var have int64
-	if st, err := os.Stat(part); err == nil {
-		have = st.Size()
-	}
+	have := e.DL.Held(part)
 	if f, _, err := free(e.Dir); err == nil && int64(f)+have < limit+reserve {
 		return permanent(fmt.Errorf("not enough disk space: %s needed, %s free", gigabytes(limit+reserve-have), gigabytes(int64(f))))
 	}
@@ -225,6 +226,12 @@ func (e *Engine) Unload() { e.UnloadFor(ErrOutOfMemory) }
 // still loading its model, with why.
 func (e *Engine) UnloadFor(reason error) {
 	e.interruptWith(reason)
+	// The runner stops at once, even part-way through reading a long
+	// question in: the model is about to be unloaded, so a stop that holds
+	// until the next load is right.
+	if r, ok := e.Run.(Interrupter); ok {
+		r.Interrupt()
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.unloadLocked()

@@ -13,6 +13,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Dylan-Burns/outpost/node/internal/jobs"
+	"github.com/Dylan-Burns/outpost/node/internal/localai"
 )
 
 // fakeHost stands in for the app: it records what the node asks of it.
@@ -28,6 +31,9 @@ type fakeHost struct {
 	transfers     []string
 	cancels       []string
 	blockTransfer chan struct{}
+	held          int64
+	discards      []string
+	interrupts    int
 }
 
 func (h *fakeHost) LibrarySetBooks(pathsByLine string) (string, error) {
@@ -103,6 +109,34 @@ func (h *fakeHost) TransferCancel(partPath string) {
 		h.blockTransfer = nil
 	}
 	h.mu.Unlock()
+}
+
+func (h *fakeHost) TransferHeld(string) int64 { h.mu.Lock(); defer h.mu.Unlock(); return h.held }
+func (h *fakeHost) TransferDiscard(partPath string) {
+	h.mu.Lock()
+	h.discards = append(h.discards, partPath)
+	h.mu.Unlock()
+}
+func (h *fakeHost) LLMInterrupt() { h.mu.Lock(); h.interrupts++; h.mu.Unlock() }
+
+// The node's downloads and models reach the app's calls for them: how much
+// a transfer holds, discarding it, and stopping an answer at once.
+func TestHostCallsAreWired(t *testing.T) {
+	h := &fakeHost{held: 42}
+	dl := jobs.NewDownloader("test")
+	useHost(dl, h)
+	if got := dl.Held(filepath.Join(t.TempDir(), "x.part")); got != 42 {
+		t.Fatalf("held %d, want what the app holds (42)", got)
+	}
+	dl.Discard("/d/x.part")
+	if len(h.discards) != 1 || h.discards[0] != "/d/x.part" {
+		t.Fatalf("discards %v", h.discards)
+	}
+	var r localai.Runner = hostRunner{h}
+	r.(localai.Interrupter).Interrupt()
+	if h.interrupts != 1 {
+		t.Fatal("the runner's interrupt did not reach the app")
+	}
 }
 
 func (h *fakeHost) LLMLoad(string, int) error               { return errors.New("no models in tests") }

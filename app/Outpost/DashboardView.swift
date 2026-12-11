@@ -74,7 +74,7 @@ struct DashboardView: View {
                         FindBar(actions: webView.map { PageActions(webView: $0, home: url) }, shown: $finding)
                         Divider()
                     }
-                    WebView(url: url, reloadKey: node.generation, configuration: configuration,
+                    WebView(url: StartPage.url(url), reloadKey: node.generation, configuration: configuration,
                             router: LinkRouter(dashboard: node.dashboardURL, library: node.libraryURL),
                             openWindow: { read($0) }, openOutside: { openURL($0) },
                             appAction: { act($0) },

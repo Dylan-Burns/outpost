@@ -79,8 +79,18 @@ type Host interface {
 	// returns when the whole file is there. size is 0 when not known. A call
 	// for a partPath already being transferred joins that transfer.
 	Transfer(url, partPath string, size int64, sink ProgressSink) error
-	// TransferCancel stops the transfer to partPath, if any.
+	// TransferCancel stops the transfer to partPath, if any, keeping what
+	// arrived so that it can resume.
 	TransferCancel(partPath string)
+	// TransferHeld returns how many bytes of partPath the system holds for
+	// it (a transfer under way, or kept to resume), 0 if none.
+	TransferHeld(partPath string) int64
+	// TransferDiscard stops the transfer to partPath and drops what it
+	// holds: the file is no longer wanted.
+	TransferDiscard(partPath string)
+	// LLMInterrupt stops the answer being written at once, from any thread,
+	// before the model is unloaded.
+	LLMInterrupt()
 }
 
 // ProgressSink receives how much of a transfer has arrived.
@@ -173,7 +183,7 @@ func Start(cfg *Config, host Host) (*Node, error) {
 	})
 	keyLine, embedded, embeddedSig := release.PublicKey, catalog.Embedded, catalog.EmbeddedSig
 	dl := jobs.NewDownloader("Outpost/" + c.Version + " (" + c.DeviceKind + "; +" + c.Site + ")")
-	dl.Transfer = hostTransfer(host)
+	useHost(dl, host)
 	catURL := strings.TrimRight(c.Site, "/") + "/catalog/v1/catalog.json"
 	if c.TestKey != "" {
 		// Test mode: the fixture's catalog, signed with the fixture's key.
@@ -534,7 +544,15 @@ type hostRunner struct{ h Host }
 func (r hostRunner) Load(path string, contextTokens int) error {
 	return r.h.LLMLoad(path, contextTokens)
 }
-func (r hostRunner) Unload() { r.h.LLMUnload() }
+func (r hostRunner) Unload()    { r.h.LLMUnload() }
+func (r hostRunner) Interrupt() { r.h.LLMInterrupt() }
+
+// useHost has the app's background transfer service bring downloads.
+func useHost(dl *jobs.Downloader, h Host) {
+	dl.Transfer = hostTransfer(h)
+	dl.HeldBy = h.TransferHeld
+	dl.Discard = h.TransferDiscard
+}
 func (r hostRunner) Chat(messagesJSON, optionsJSON string, onToken func(string) bool) error {
 	return r.h.LLMChat(messagesJSON, optionsJSON, &tokenSink{onToken})
 }
