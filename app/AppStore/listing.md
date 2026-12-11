@@ -83,8 +83,13 @@ shown), and tap Continue, then Start. The smallest titles arrive within a minute
 Airplane Mode and use Library, Search and Maps. The assistant needs its model file (about 1 GB) to download first.
 
 ## Screenshots
-At the sizes App Store Connect asks for: iPhone 6.9" (1320×2868), iPad 13" (2064×2752), Mac (2880×1800). All
-three sets are in `app/AppStore/screenshots/` (Home, Library, an offline map), made with `ScreenshotSetupTests` (a
-small real library and the Washington, D.C. map) and `OUTPOST_START_PATH`; iPhone and iPad from the simulators, the
-Mac's from the app's window centred on black. None has an alpha channel (App Store Connect refuses those).
-Still to make: an Assistant picture from a real device (the simulators cannot run models).
+In `app/AppStore/screenshots/` (how they are made: `app/AppStore/design/README.md`). Six per device, in this
+order: the promise, Library, Maps, Assistant, Search, and no account / no tracking. Upload under **App
+Previews and Screenshots**:
+- iPhone 6.9" display: `iphone-6.9/` (1320 × 2868); 6.3" display, if asked: `iphone-6.3/` (1206 × 2622)
+- iPad 13" display: `ipad-13/` (2064 × 2752)
+- Mac: `mac/` (2880 × 1800)
+
+## Product page header (optional)
+`header/header-3840x1646.png` (21:9): under **Header and Search Results**, Header. The words sit inside Apple's
+safe area; the iPhone and Mac at the sides may be cropped on narrow screens.
