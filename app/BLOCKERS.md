@@ -46,4 +46,10 @@ to tell me (or do) to clear it. Tick the box when it is done.
   press **+**, **New App**: platforms **iOS** and **macOS**, name **Outpost** (if taken, try "Outpost Offline" and
   tell me), primary language English (U.S.), bundle ID **org.projectoutpost.app** ("XC org projectoutpost app"),
   SKU **outpost**, full access. Then I can upload the first build to TestFlight.
+- [ ] **B8. Let codesign use the new Apple Distribution key (one click, needs your Mac password).** Overnight I made
+  an Apple Distribution certificate for your team (`844WWRMG4W`, through the App Store Connect API, since your
+  key's role cannot use Xcode's cloud signing) and an App Store profile ("Outpost App Store (iOS)"), and put the
+  certificate and its key in your login keychain. An export of the release build is waiting on a macOS dialog:
+  "codesign wants to sign using key … in your keychain". Enter your Mac password and click **Always Allow**; the
+  export then finishes by itself, and later releases will not ask again.
 
