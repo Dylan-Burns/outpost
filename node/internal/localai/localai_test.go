@@ -343,3 +343,67 @@ func TestPullWhenTheDeviceFills(t *testing.T) {
 		t.Fatalf("Pull on a full device: %v", err)
 	}
 }
+
+// slowLoader takes a while to load, as a large model does.
+type slowLoader struct {
+	fakeRunner
+	loading chan struct{}
+	release chan struct{}
+	chatted bool
+}
+
+func (s *slowLoader) Load(path string, n int) error {
+	close(s.loading)
+	<-s.release
+	return s.fakeRunner.Load(path, n)
+}
+
+func (s *slowLoader) Chat(m, o string, onToken func(string) bool) error {
+	s.chatted = true
+	return s.fakeRunner.Chat(m, o, onToken)
+}
+
+// A memory warning while the model is still loading is not lost: the
+// answer does not start, and the model is freed as soon as it has loaded
+// (Review focus 3).
+func TestMemoryWarningDuringLoad(t *testing.T) {
+	e, _, _ := setup(t, serveModel)
+	if err := e.Pull(context.Background(), "tiny:1b", nil); err != nil {
+		t.Fatal(err)
+	}
+	r := &slowLoader{loading: make(chan struct{}), release: make(chan struct{})}
+	e.Run = r
+	done := make(chan error, 1)
+	go func() { done <- e.Chat(context.Background(), "tiny:1b", nil, func(string) error { return nil }) }()
+	<-r.loading
+	unloaded := make(chan struct{})
+	go func() { e.Unload(); close(unloaded) }()
+	time.Sleep(50 * time.Millisecond)
+	close(r.release)
+	if err := <-done; !errors.Is(err, ErrOutOfMemory) {
+		t.Fatalf("the answer after a warning during the load: %v", err)
+	}
+	if r.chatted {
+		t.Fatal("the model answered after the warning")
+	}
+	<-unloaded
+	if r.unloads != 1 {
+		t.Fatalf("unloads %d, want 1", r.unloads)
+	}
+}
+
+// Leaving the screen stops an answer with words that say so, not with a
+// claim that memory ran out.
+func TestUnloadForAReason(t *testing.T) {
+	e, _, _ := setup(t, serveModel)
+	e.Pull(context.Background(), "tiny:1b", nil)
+	r := &blockingRunner{started: make(chan struct{})}
+	e.Run = r
+	done := make(chan error, 1)
+	go func() { done <- e.Chat(context.Background(), "tiny:1b", nil, func(string) error { return nil }) }()
+	<-r.started
+	e.UnloadFor(ErrLeftScreen)
+	if err := <-done; !errors.Is(err, ErrLeftScreen) {
+		t.Fatalf("the answer after leaving the screen: %v", err)
+	}
+}

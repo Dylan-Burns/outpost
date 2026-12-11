@@ -162,6 +162,7 @@ func TestStartServesTheDashboard(t *testing.T) {
 
 func TestSuspendResume(t *testing.T) {
 	n, h, _ := start(t)
+	waitFor(t, func() bool { h.mu.Lock(); defer h.mu.Unlock(); return h.lib != nil }, "the library to start")
 	before := n.DashboardURL()
 	n.Suspend()
 	if _, _, err := get(t, n, before+"/api/status"); err == nil {

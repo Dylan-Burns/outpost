@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/Dylan-Burns/outpost/node/internal/catalog"
 	"github.com/Dylan-Burns/outpost/node/internal/kiwix"
 	"github.com/Dylan-Burns/outpost/node/internal/state"
 )
@@ -237,4 +238,50 @@ func TestImportWithAnotherBrokenArchive(t *testing.T) {
 	if _, err := f.m.Import(context.Background(), zimFile(t, "a.zim")); err != nil {
 		t.Fatalf("a good import failed because of another archive: %v", err)
 	}
+}
+
+// On a computer (no app transfers) a passing network error with little
+// space left is retried as before; the download is kept to resume.
+func TestLowSpaceOnAComputerStillRetries(t *testing.T) {
+	f := newFixture(t)
+	f.fails.Store(2) // two 503s, then the file
+	var calls atomic.Int32
+	f.m.Free = func(string) (uint64, uint64, error) {
+		if calls.Add(1) == 1 {
+			return 1 << 30, 1 << 30, nil
+		}
+		return 0, 1 << 30, nil
+	}
+	f.m.Reserve = 1 << 20
+	f.m.Enqueue("good", "install")
+	j := f.waitJob(t, "good", "install", state.JobDone, state.JobFailed)
+	if j.Attempts < 2 {
+		t.Fatalf("a network error on a computer failed at once (%q); it should be tried again", j.Error)
+	}
+}
+
+// A map region cut that fills the device says so, at once.
+func TestMapCutWhenTheDiskFills(t *testing.T) {
+	f := newFixture(t)
+	withLibrary(f)
+	f.m.Extract = func(_ context.Context, _, _ string, _ int, out string) error {
+		os.WriteFile(out, make([]byte, 50), 0o644)
+		return fmt.Errorf("write %s: %w", out, syscall.ENOSPC)
+	}
+	f.addWorld(t)
+	f.m.Enqueue("world", "install")
+	j := f.waitJob(t, "world", "install", state.JobFailed)
+	if !strings.Contains(j.Error, "Remove something under Content") || j.Attempts != 1 {
+		t.Fatalf("job error %q after %d attempts", j.Error, j.Attempts)
+	}
+}
+
+// addWorld gives the fixture's catalog a world map and a planet to cut it from.
+func (f *fixture) addWorld(t *testing.T) {
+	t.Helper()
+	c := *f.m.Catalog()
+	c.Items = append(append([]catalog.Item(nil), c.Items...), catalog.Item{ID: "world", Kind: catalog.KindMapWorld, Title: "World", Size: 100, MaxZoom: 2})
+	c.MapBuild = "https://example.invalid/planet.pmtiles"
+	parsed := mustIndex(t, &c)
+	f.m.Catalog = func() *catalog.Catalog { return parsed }
 }

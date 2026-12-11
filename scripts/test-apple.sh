@@ -14,16 +14,22 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The fixture: a signed catalog, an archive, a planet map and the test model.
+# The fixture: a signed catalog, an archive, a planet map and the test
+# model. A fresh one for each destination: the end-to-end test makes it act
+# as if the internet had gone.
 (cd "$ROOT/node/mobile" && go build -o "$WORK/apple-fixture" ./cmd/apple-fixture)
-"$WORK/apple-fixture" -dir "$WORK/fixture" -zim "$ROOT/app/OutpostTests/Fixtures/small.zim" \
-  -model "$ROOT/app/build/test-model/test-model.gguf" -env "$WORK/fixture.env" > "$WORK/fixture.log" 2>&1 &
-FIXTURE_PID=$!
-for _ in $(seq 50); do [ -s "$WORK/fixture.env" ] && break; sleep 0.2; done
-[ -s "$WORK/fixture.env" ] || { cat "$WORK/fixture.log"; echo "the fixture did not start" >&2; exit 1; }
-# shellcheck disable=SC1091
-. "$WORK/fixture.env"
-export TEST_RUNNER_OUTPOST_FIXTURE_URL="$OUTPOST_FIXTURE_URL" TEST_RUNNER_OUTPOST_FIXTURE_KEY="$OUTPOST_FIXTURE_KEY"
+start_fixture() {
+  if [ -n "${FIXTURE_PID:-}" ]; then kill "$FIXTURE_PID" 2>/dev/null; wait "$FIXTURE_PID" 2>/dev/null || true; fi
+  rm -rf "$WORK/fixture" "$WORK/fixture.env"
+  "$WORK/apple-fixture" -dir "$WORK/fixture" -zim "$ROOT/app/OutpostTests/Fixtures/small.zim" \
+    -model "$ROOT/app/build/test-model/test-model.gguf" -env "$WORK/fixture.env" > "$WORK/fixture.log" 2>&1 &
+  FIXTURE_PID=$!
+  for _ in $(seq 50); do [ -s "$WORK/fixture.env" ] && break; sleep 0.2; done
+  [ -s "$WORK/fixture.env" ] || { cat "$WORK/fixture.log"; echo "the fixture did not start" >&2; exit 1; }
+  # shellcheck disable=SC1091
+  . "$WORK/fixture.env"
+  export TEST_RUNNER_OUTPOST_FIXTURE_URL="$OUTPOST_FIXTURE_URL" TEST_RUNNER_OUTPOST_FIXTURE_KEY="$OUTPOST_FIXTURE_KEY"
+}
 
 destination() {
   case "$1" in
@@ -37,6 +43,7 @@ status=0
 for d in "${@:-iphone ipad mac}"; do
   for one in $d; do
     echo "==> $one"
+    start_fixture
     log="${TMPDIR:-/tmp}/outpost-test-$one.log"
     if ! xcodebuild -project "$ROOT/app/Outpost.xcodeproj" -scheme Outpost -destination "$(destination "$one")" \
          -derivedDataPath "$DD" test > "$log" 2>&1; then

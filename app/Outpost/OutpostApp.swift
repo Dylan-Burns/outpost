@@ -57,7 +57,18 @@ struct OutpostApp: App {
                 // the node lets go of them, and listens again on return.
                 .onChange(of: phase) { _, phase in
                     switch phase {
-                    case .background: Task { await node.suspend() }
+                    case .background:
+                        // Ask iOS for the moments it takes to close the
+                        // sockets and free the model, so the app is not
+                        // frozen half-way with the model still in memory.
+                        var id = UIBackgroundTaskIdentifier.invalid
+                        id = UIApplication.shared.beginBackgroundTask(withName: "Outpost lets go") {
+                            UIApplication.shared.endBackgroundTask(id)
+                        }
+                        Task {
+                            await node.suspend()
+                            UIApplication.shared.endBackgroundTask(id)
+                        }
                     case .active: Task { await node.resume() }
                     default: break
                     }

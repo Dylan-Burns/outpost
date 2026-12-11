@@ -228,6 +228,15 @@ final class NodeController {
         await setCookie(name: "outpost_owner", value: ownerToken, in: store)
     }
 
+    /// A web view configuration for the reader, holding the reader's pass;
+    /// nil until the node is up and has made one.
+    func readerConfiguration() async -> WKWebViewConfiguration? {
+        guard !readerToken.isEmpty else { return nil }
+        let config = ReaderView.makeConfiguration()
+        await giveReaderPass(to: config.websiteDataStore)
+        return config
+    }
+
     /// Puts the reader's pass in a web view's cookie store.
     func giveReaderPass(to store: WKWebsiteDataStore) async {
         await setCookie(name: "outpost_reader", value: readerToken, in: store)

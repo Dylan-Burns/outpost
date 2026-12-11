@@ -30,5 +30,6 @@ to tell me (or do) to clear it. Tick the box when it is done.
 - [ ] **B6. Deploy the website** when you are ready for the new pages (`/privacy`, `/support`, and the Install
   page's app section) to be public. Nothing on the live site has changed. The catalog on this branch is signed
   with model files for the app (sequence 1796944386); deploying it is safe for every node in use (they ignore the
-  new fields), but it is your call when.
+  new fields), but it is your call when, and only after the model eval (plan, Task 16) has decided which model
+  files phones are offered: today the catalog offers all of them.
 

@@ -65,10 +65,10 @@ struct ReaderView: View {
             #endif
             .toolbar { toolbar }
         }
-        .task {
-            let config = configuration ?? Self.makeConfiguration()
-            await node.giveReaderPass(to: config.websiteDataStore)
-            configuration = config
+        // Again whenever the node starts or moves: a reader restored at launch
+        // waits for it, and gets the pass of the node now running.
+        .task(id: node.generation) {
+            if let config = await node.readerConfiguration() { configuration = config }
         }
         .task(id: webView.map(ObjectIdentifier.init)) {
             // Follow the page's title and history while the reader is open.

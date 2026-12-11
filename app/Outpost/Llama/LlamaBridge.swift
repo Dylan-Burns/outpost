@@ -44,6 +44,7 @@ final class LlamaBridge: @unchecked Sendable {
     func load(path: String, contextTokens: Int) throws {
         lock.lock(); defer { lock.unlock() }
         unloadLocked()
+        stopFlag.clear() // a new model: what stopped the last one is over
         var mp = llama_model_default_params()
         #if arch(x86_64)
         mp.n_gpu_layers = 0 // Intel Macs: the processor; Metal there is slower
@@ -59,6 +60,13 @@ final class LlamaBridge: @unchecked Sendable {
         let threads = Int32(max(1, min(8, ProcessInfo.processInfo.activeProcessorCount - 1)))
         cp.n_threads = threads
         cp.n_threads_batch = threads
+        // A long question and its sources take seconds to read in; a stop
+        // must not wait for that.
+        cp.abort_callback = { data in
+            guard let data else { return false }
+            return Unmanaged<AtomicFlag>.fromOpaque(data).takeUnretainedValue().isSet
+        }
+        cp.abort_callback_data = Unmanaged.passUnretained(stopFlag).toOpaque()
         guard let c = llama_init_from_model(m, cp) else {
             llama_model_free(m)
             throw Failure.cannotStart
@@ -90,8 +98,11 @@ final class LlamaBridge: @unchecked Sendable {
     /// `onToken` until it returns false.
     func chat(messagesJSON: String, optionsJSON: String, onToken: (String) -> Bool) throws {
         lock.lock(); defer { lock.unlock() }
-        stopFlag.clear()
+        // A stop is not cleared here: one that came before this answer (a
+        // memory warning while the node got ready) still holds until a model
+        // is loaded again.
         guard let model, let context else { throw Failure.notLoaded }
+        if stopFlag.isSet { return }
         let vocab = llama_model_get_vocab(model)
         let messages = (try? JSONSerialization.jsonObject(with: Data(messagesJSON.utf8)) as? [[String: Any]]) ?? []
         let options = (try? JSONSerialization.jsonObject(with: Data(optionsJSON.utf8)) as? [String: Any]) ?? [:]
@@ -115,8 +126,8 @@ final class LlamaBridge: @unchecked Sendable {
             let code = tokens.withUnsafeMutableBufferPointer { buf in
                 llama_decode(context, llama_batch_get_one(buf.baseAddress! + i, Int32(n)))
             }
+            if stopFlag.isSet { return } // aborted part-way, or stopped between batches
             if code != 0 { throw Failure.decode(code) }
-            if stopFlag.isSet { return }
             i += n
         }
 
@@ -131,6 +142,7 @@ final class LlamaBridge: @unchecked Sendable {
             if !text.isEmpty, !onToken(text) { return }
             if stopped { return }
             let code = withUnsafeMutablePointer(to: &token) { llama_decode(context, llama_batch_get_one($0, 1)) }
+            if stopFlag.isSet { return } // aborted part-way: a stop, not a failure
             if code != 0 { throw Failure.decode(code) }
         }
         let rest = out.finish()

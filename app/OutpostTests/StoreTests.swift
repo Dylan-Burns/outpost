@@ -41,7 +41,15 @@ final class StoreTests: XCTestCase {
         let plist = try XCTUnwrap(NSDictionary(contentsOf: url) as? [String: Any])
         XCTAssertEqual(plist["NSPrivacyTracking"] as? Bool, false)
         XCTAssertEqual((plist["NSPrivacyCollectedDataTypes"] as? [Any])?.count, 0)
-        XCTAssertFalse((plist["NSPrivacyAccessedAPITypes"] as? [Any] ?? []).isEmpty)
+        let declared = (plist["NSPrivacyAccessedAPITypes"] as? [[String: Any]] ?? []).compactMap { $0["NSPrivacyAccessedAPIType"] as? String }
+        // Every required-reason API the app uses must be declared, or App
+        // Store Connect refuses the upload (ITMS-91053): UserDefaults (the
+        // first-run notice), file timestamps, disk space, and the system's
+        // boot time (the Go runtime's clock).
+        for api in ["NSPrivacyAccessedAPICategoryUserDefaults", "NSPrivacyAccessedAPICategoryFileTimestamp",
+                    "NSPrivacyAccessedAPICategoryDiskSpace", "NSPrivacyAccessedAPICategorySystemBootTime"] {
+            XCTAssertTrue(declared.contains(api), "\(api) is not declared")
+        }
     }
 
     func testThePagesCanOpenTheLicences() {

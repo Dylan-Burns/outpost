@@ -12,6 +12,13 @@
 	<array/>
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
+		<!-- The app remembers that the first-run notice was read. -->
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array><string>CA92.1</string></array>
+		</dict>
 		<!-- The node reads the times of its own files (downloads, the library). -->
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>

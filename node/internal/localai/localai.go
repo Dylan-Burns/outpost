@@ -50,13 +50,22 @@ type Engine struct {
 
 	// The answer being written, so that Unload and Delete can stop it
 	// instead of waiting for it to finish.
-	stopMu   sync.Mutex
-	stopChat context.CancelCauseFunc
+	stopMu     sync.Mutex
+	stopChat   context.CancelCauseFunc
+	interrupts uint64 // how many times an answer was stopped; one asked for before the latest does not begin
+	reason     error  // why the latest one was
 }
 
 // ErrOutOfMemory ends an answer that was stopped because the model had to
 // be unloaded: the device was short of memory, or the app left the screen.
 var ErrOutOfMemory = errors.New("The assistant ran out of memory on this device")
+
+// ErrLeftScreen ends an answer that was stopped because the app left the
+// screen (iOS frees the model then).
+var ErrLeftScreen = errors.New("The answer stopped because Outpost left the screen. Ask again to get it")
+
+// ErrModelRemoved ends an answer whose model was being deleted.
+var ErrModelRemoved = errors.New("The answer stopped because its model was removed")
 
 // reserve is the space kept free on the device beyond the model file.
 const reserve = 512 << 20
@@ -72,10 +81,15 @@ func maxFile(it *catalog.Item) int64 {
 }
 
 // interrupt stops the answer being written, if any.
-func (e *Engine) interrupt() {
+func (e *Engine) interrupt() { e.interruptWith(ErrModelRemoved) }
+
+// interruptWith stops the answer being written, or about to be, with why.
+func (e *Engine) interruptWith(reason error) {
 	e.stopMu.Lock()
+	e.interrupts++
+	e.reason = reason
 	if e.stopChat != nil {
-		e.stopChat(ErrOutOfMemory)
+		e.stopChat(reason)
 	}
 	e.stopMu.Unlock()
 }
@@ -204,10 +218,13 @@ func (e *Engine) Warm(_ context.Context, model string) error {
 	return e.loadLocked(model)
 }
 
-// Unload frees the loaded model: when the app leaves the screen, or when
-// the system is short of memory.
-func (e *Engine) Unload() {
-	e.interrupt()
+// Unload frees the loaded model: the system is short of memory.
+func (e *Engine) Unload() { e.UnloadFor(ErrOutOfMemory) }
+
+// UnloadFor frees the loaded model, ending an answer in progress, or one
+// still loading its model, with why.
+func (e *Engine) UnloadFor(reason error) {
+	e.interruptWith(reason)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.unloadLocked()
@@ -264,6 +281,9 @@ func (e *Engine) chat(ctx context.Context, model string, msgs []ai.Message, opts
 	if err != nil {
 		return err
 	}
+	e.stopMu.Lock()
+	seen := e.interrupts
+	e.stopMu.Unlock()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -275,6 +295,13 @@ func (e *Engine) chat(ctx context.Context, model string, msgs []ai.Message, opts
 	cctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	e.stopMu.Lock()
+	if e.interrupts != seen {
+		// A warning came while the model loaded (when memory is tightest):
+		// the answer does not start, and the Unload waiting frees the model.
+		reason := e.reason
+		e.stopMu.Unlock()
+		return reason
+	}
 	e.stopChat = cancel
 	e.stopMu.Unlock()
 	defer func() {
@@ -294,8 +321,8 @@ func (e *Engine) chat(ctx context.Context, model string, msgs []ai.Message, opts
 		}
 		return true
 	})
-	if errors.Is(context.Cause(cctx), ErrOutOfMemory) {
-		return ErrOutOfMemory
+	if cause := context.Cause(cctx); errors.Is(cause, ErrOutOfMemory) || errors.Is(cause, ErrLeftScreen) || errors.Is(cause, ErrModelRemoved) {
+		return cause
 	}
 	if stopped != nil {
 		return stopped

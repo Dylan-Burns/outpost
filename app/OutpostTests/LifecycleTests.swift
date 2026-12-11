@@ -35,6 +35,19 @@ final class LifecycleTests: XCTestCase {
                        "http://127.0.0.1:61234/content/water/A/Boiling?x=1#top")
     }
 
+    /// A reader opened before the node is up (a Mac restoring its windows at
+    /// launch) gets its pass once the node is up, not an empty one.
+    func testReaderBeforeTheNodeStarts() async throws {
+        let node = NodeController(dataDir: temporaryFolder(self))
+        let early = await node.readerConfiguration()
+        XCTAssertNil(early, "a reader was given a configuration with no pass")
+        await node.start()
+        defer { node.stop() }
+        let config = await node.readerConfiguration()
+        let cookies = await config?.websiteDataStore.httpCookieStore.allCookies() ?? []
+        XCTAssertEqual(cookies.first { $0.name == "outpost_reader" }?.value, node.readerToken)
+    }
+
     #if os(macOS)
     /// Quitting the Mac app stops the node cleanly.
     func testQuittingStopsTheNode() async throws {

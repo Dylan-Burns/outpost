@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/Dylan-Burns/outpost/node/internal/ai"
@@ -604,8 +605,11 @@ func (m *Manager) diskFull(ctx context.Context, err error, part string) error {
 		return err
 	}
 	low := strings.ToLower(err.Error())
-	full := strings.Contains(low, "not enough disk space") || strings.Contains(low, "no space left")
-	if !full && m.checkSpace(0) != nil {
+	full := errors.Is(err, syscall.ENOSPC) || strings.Contains(low, "not enough disk space") || strings.Contains(low, "no space left")
+	// The app's transfers can fail for want of room without saying so; on
+	// a computer an error is taken at its word, as it always was, and a
+	// download that can resume is kept.
+	if !full && m.DL.Transfer != nil && m.checkSpace(0) != nil {
 		full = true
 	}
 	if !full {
@@ -886,7 +890,7 @@ func (m *Manager) installMap(ctx context.Context, job state.Job, it *catalog.Ite
 	err = maps.Extract(ctx, cut, build, geometry, maxzoom, tmp, func(n int64) { prog(n, it.Size) })
 	if err != nil {
 		os.Remove(tmp)
-		return err
+		return m.diskFull(ctx, err, tmp)
 	}
 	st, err := os.Stat(tmp)
 	if err != nil {

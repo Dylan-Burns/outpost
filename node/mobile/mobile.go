@@ -425,7 +425,7 @@ func (n *Node) Suspend() {
 	case <-time.After(10 * time.Second):
 		n.logger.Printf("suspend: the servers took more than 10 seconds to stop")
 	}
-	n.ai.Unload()
+	n.ai.UnloadFor(localai.ErrLeftScreen)
 }
 
 // Resume listens again, on the same ports when they are free. The URLs may

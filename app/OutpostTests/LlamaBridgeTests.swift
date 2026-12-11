@@ -57,6 +57,19 @@ final class LlamaBridgeTests: XCTestCase {
         XCTAssertGreaterThan(pieces, 0)
     }
 
+    /// A stop that comes before the answer starts (a memory warning while
+    /// the node was still getting ready) is not forgotten: the answer does
+    /// not start. Loading the model again clears it.
+    func testAStopBeforeTheAnswerSticks() throws {
+        llama.interrupt()
+        var pieces = 0
+        try llama.chat(messagesJSON: story, optionsJSON: #"{"num_predict":20}"#) { _ in pieces += 1; return true }
+        XCTAssertEqual(pieces, 0, "the answer started after a stop")
+        try llama.load(path: Bundle(for: Self.self).url(forResource: "test-model", withExtension: "gguf")!.path, contextTokens: 2048)
+        try llama.chat(messagesJSON: story, optionsJSON: #"{"num_predict":8}"#) { _ in pieces += 1; return true }
+        XCTAssertGreaterThan(pieces, 0, "no answer after loading again")
+    }
+
     func testUnloadFreesMemory() throws {
         llama.unload()
         let before = MemoryBudget.footprint()
