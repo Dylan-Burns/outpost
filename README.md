@@ -93,6 +93,15 @@ Checked this way: 1.0.0, 1.0.3, 1.1.0, 1.2.0, 1.3.0 and 1.3.1 match. The two rel
 1.0.2, both from the first day and both superseded, do not come out the same from any commit here, so
 they carry no tag.
 
+## The Apple app
+
+`scripts/build-apple.sh` builds the node into `app/Frameworks/OutpostCore.xcframework` with gomobile, fetches the
+pinned Kiwix and llama.cpp frameworks (`scripts/apple-pins.sh`, checked by SHA-256), and generates
+`app/Outpost.xcodeproj` with XcodeGen. `scripts/test-apple.sh` runs the app's tests on an iPhone and an iPad
+simulator and the Mac, with an end-to-end fixture served on the machine. `scripts/release-apple.sh X.Y.Z`, run from
+the release's tag, signs and uploads to App Store Connect; it needs the maintainer's team and API key, which are
+never in the repository or CI.
+
 ## Development
 
 ```

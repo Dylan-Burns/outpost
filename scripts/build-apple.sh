@@ -15,6 +15,7 @@ CACHE="$APP/build/downloads"
 # shellcheck source=apple-pins.sh
 . "$ROOT/scripts/apple-pins.sh"
 VERSION="${OUTPOST_VERSION:-$(sed -n 's/.*"version":"\([0-9.]*\)".*/\1/p' "$ROOT/site/public/releases/latest.json")}"
+BUILD="${OUTPOST_BUILD:-1}"
 GOBIN_DIR="$(go env GOPATH)/bin"
 export PATH="$PATH:$GOBIN_DIR"
 
@@ -28,7 +29,7 @@ project() {
     # No Apple Developer team yet: sign to run on this computer only.
     printf 'CODE_SIGN_STYLE = Manual\nCODE_SIGN_IDENTITY = -\nDEVELOPMENT_TEAM =\nPROVISIONING_PROFILE_SPECIFIER =\n' > "$APP/build/Signing.xcconfig"
   fi
-  (cd "$APP" && OUTPOST_VERSION="$VERSION" xcodegen generate --quiet)
+  (cd "$APP" && OUTPOST_VERSION="$VERSION" OUTPOST_BUILD="$BUILD" xcodegen generate --quiet)
   echo "==> $APP/Outpost.xcodeproj (version $VERSION)"
 }
 if [ "${1:-}" = "--project" ]; then project; exit 0; fi

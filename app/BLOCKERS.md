@@ -16,4 +16,19 @@ to tell me (or do) to clear it. Tick the box when it is done.
   how fast it answers, can only be measured on one. Until then the wizard offers a phone only models whose
   stated memory, plus a quarter, fits what the phone gives the app. To clear: once B1 is done, tell me and
   plug in an iPhone (and an iPad if you have one); I will run the measurements and adjust the list.
+- [ ] **B4. An App Store Connect API key, for uploads** (plan, Task 22). Waiting on B1. `scripts/release-apple.sh`
+  builds, signs and uploads the iPhone, iPad and Mac app to TestFlight; it needs a key so it can upload without a
+  password. To clear: in App Store Connect, Users and Access, Integrations, App Store Connect API, make a key with
+  the App Manager role; put the downloaded `AuthKey_<ID>.p8` in `~/.config/outpost-release/`; tell me the key ID
+  and the issuer ID (both shown on that page). Also create the app record once: bundle ID `org.projectoutpost.app`,
+  name "Outpost" (or another if that one is taken: tell me which).
+- [ ] **B5. The App Store answers only you can give** (plan, 5.3). Waiting on B1. The age rating questionnaire
+  (medical information: expect 16+), the privacy answers ("Data not collected"; the app's privacy manifest says
+  the same), a support address (the site's `/support` page works), the privacy policy address
+  (`https://www.projectoutpost.org/privacy`, live once the site is deployed), and the store listing text and
+  screenshots. I can draft the listing and make the screenshots from the simulators: say so.
+- [ ] **B6. Deploy the website** when you are ready for the new pages (`/privacy`, `/support`, and the Install
+  page's app section) to be public. Nothing on the live site has changed. The catalog on this branch is signed
+  with model files for the app (sequence 1796944386); deploying it is safe for every node in use (they ignore the
+  new fields), but it is your call when.
 
