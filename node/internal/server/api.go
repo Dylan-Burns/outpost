@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path"
@@ -242,8 +243,14 @@ func (s *Server) handleMapFile(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/vnd.pmtiles")
 	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeContent(w, r, name, st.ModTime(), f)
+	http.ServeContent(w, r, name, st.ModTime(), copied{f})
 }
+
+// copied hides a file's own fast paths, so its bytes are copied to the
+// connection instead of handed to sendfile(2). The Mac app's sandbox lets the
+// node open its maps but refuses sendfile on them: the headers went out, the
+// body never came, and the map stayed blank.
+type copied struct{ io.ReadSeeker }
 
 func (s *Server) handleMapAsset(w http.ResponseWriter, r *http.Request) {
 	rel := r.PathValue("path")
@@ -275,7 +282,13 @@ func (s *Server) handleMapAsset(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(p, ".pbf") {
 		w.Header().Set("Content-Type", "application/x-protobuf")
 	}
-	http.ServeFile(w, r, p)
+	f, err := os.Open(p)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	http.ServeContent(w, r, filepath.Base(p), st.ModTime(), copied{f})
 }
 
 // --- account ---------------------------------------------------------------
