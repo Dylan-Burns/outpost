@@ -487,3 +487,19 @@ func TestTheLibraryEngineIsPrivate(t *testing.T) {
 		t.Fatalf("through the node: %q", b)
 	}
 }
+
+// The library's secret root is always the same length and kind of text,
+// whatever the random bytes were.
+func TestLibraryRootIsAlwaysLong(t *testing.T) {
+	seen := map[string]bool{}
+	for i := 0; i < 500; i++ {
+		r, err := newRoot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(r) != 50 || !strings.HasPrefix(r, "/k") || strings.Trim(r[2:], "0123456789abcdef") != "" || seen[r] {
+			t.Fatalf("root %q", r)
+		}
+		seen[r] = true
+	}
+}

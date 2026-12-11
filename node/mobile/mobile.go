@@ -10,6 +10,8 @@ package mobile
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -246,12 +248,11 @@ func Start(cfg *Config, host Host) (*Node, error) {
 		logw.Close()
 		return nil, err
 	}
-	secret, err := auth.NewToken()
+	root, err := newRoot()
 	if err != nil {
 		logw.Close()
 		return nil, err
 	}
-	root := "/k" + strings.NewReplacer("-", "", "_", "").Replace(secret)
 	kw := &kiwix.Manager{ZimDir: dirs["zim"], Library: filepath.Join(dirs["kiwix"], "library.xml"), Port: kiwixPort,
 		Logger: logger, Engine: hostLibrary{host, root}, Root: root}
 	engine := &localai.Engine{Dir: dirs["models"], PartDir: dirs["downloads"], DL: dl, Catalog: prov.Current, Name: c.LLMName}
@@ -652,4 +653,14 @@ func catalogRefresher(ctx context.Context, store *state.Store, prov *catalog.Pro
 			logger.Printf("catalog updated to sequence %d", prov.Current().Sequence)
 		}
 	}
+}
+
+// newRoot is the secret path the library engine serves under: other apps on
+// the device can find its port, but not this. 24 random bytes, in hex.
+func newRoot() (string, error) {
+	b := make([]byte, 24)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return "/k" + hex.EncodeToString(b), nil
 }
