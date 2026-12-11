@@ -7,7 +7,9 @@ struct WebView {
     /// Loads the page again when this changes, even if `url` did not.
     var reloadKey: Int = 0
     let configuration: WKWebViewConfiguration
-    /// Called with a link the page wants in a new window.
+    /// Decides where each link goes.
+    var router = LinkRouter()
+    /// Called with a link that belongs in the reader.
     var openWindow: ((URL) -> Void)?
     /// Called with a link that leaves Outpost.
     var openOutside: ((URL) -> Void)?
@@ -28,18 +30,26 @@ struct WebView {
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
             guard let url = action.request.url else { return decisionHandler(.cancel) }
-            if url.scheme == "about" || url.scheme == "blob" || url.scheme == "data" || url.host == "127.0.0.1" {
+            // Subframes (an archive page's own frames) follow their page.
+            if action.targetFrame?.isMainFrame == false, parent.router.route(url) != .blocked {
                 return decisionHandler(.allow)
             }
-            // Anything else leaves the app for the system's browser.
-            parent.openOutside?(url)
-            decisionHandler(.cancel)
+            switch parent.router.route(url) {
+            case .stay: decisionHandler(.allow)
+            case .reader: parent.openWindow?(url); decisionHandler(.cancel)
+            case .outside: parent.openOutside?(url); decisionHandler(.cancel)
+            case .blocked: decisionHandler(.cancel)
+            }
         }
 
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                      for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-            if let url = action.request.url {
-                if url.host == "127.0.0.1" { parent.openWindow?(url) } else { parent.openOutside?(url) }
+            guard let url = action.request.url else { return nil }
+            switch parent.router.route(url) {
+            case .stay: webView.load(action.request)
+            case .reader: parent.openWindow?(url)
+            case .outside: parent.openOutside?(url)
+            case .blocked: break
             }
             return nil
         }

@@ -14,13 +14,22 @@ struct OutpostApp: App {
                     // its own: each test starts the one it needs.
                     if !Device.underTest { await node.start() }
                 }
+                #if os(iOS)
+                // iOS takes the listening sockets of an app in the background:
+                // the node lets go of them, and listens again on return.
+                .onChange(of: phase) { _, phase in
+                    switch phase {
+                    case .background: Task { await node.suspend() }
+                    case .active: Task { await node.resume() }
+                    default: break
+                    }
+                }
+                #endif
         }
-        #if os(iOS)
-        .onChange(of: phase) { _, phase in
-            switch phase {
-            case .background: Task { await node.suspend() }
-            case .active: Task { await node.resume() }
-            default: break
+        #if os(macOS)
+        WindowGroup("Library", for: ReaderPage.self) { $page in
+            if let page {
+                ReaderView(page: page).environment(node)
             }
         }
         #endif

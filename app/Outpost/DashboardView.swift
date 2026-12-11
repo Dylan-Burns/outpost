@@ -5,13 +5,18 @@ import WebKit
 struct DashboardView: View {
     @Environment(NodeController.self) private var node
     @Environment(\.openURL) private var openURL
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
     @State private var configuration: WKWebViewConfiguration?
+    @State private var reading: ReaderPage?
 
     var body: some View {
         Group {
             if let url = node.dashboardURL, let configuration {
                 WebView(url: url, reloadKey: node.generation, configuration: configuration,
-                        openWindow: { openURL($0) }, openOutside: { openURL($0) })
+                        router: LinkRouter(dashboard: node.dashboardURL, library: node.libraryURL),
+                        openWindow: { read($0) }, openOutside: { openURL($0) })
                     .ignoresSafeArea(.container, edges: .bottom)
             } else if let failure = node.failure {
                 ContentUnavailableView("Outpost could not start", systemImage: "exclamationmark.triangle",
@@ -20,12 +25,27 @@ struct DashboardView: View {
                 ProgressView("Starting Outpost…")
             }
         }
+        #if os(iOS)
+        .sheet(item: $reading) { page in
+            ReaderView(page: page).environment(node)
+        }
+        #endif
         .task(id: node.generation) {
             guard node.dashboardURL != nil else { return }
             let config = configuration ?? Self.makeConfiguration()
             await node.giveOwnerPass(to: config.websiteDataStore)
             configuration = config
         }
+    }
+
+    /// Opens a page of the library in the reader: a sheet on iPhone and
+    /// iPad, a window of its own on a Mac.
+    private func read(_ url: URL) {
+        #if os(macOS)
+        openWindow(value: ReaderPage(url: url))
+        #else
+        reading = ReaderPage(url: url)
+        #endif
     }
 
     /// The dashboard keeps its own cookies and storage, apart from the
