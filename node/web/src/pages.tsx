@@ -35,7 +35,7 @@ export function Home({ status }: { status: Status }) {
       <div class="hero">
         <div>
           <h1>{status.nodeName}</h1>
-          <p class="muted" style={{ margin: 0 }}>A library, maps and tools on your own network. No internet needed.</p>
+          <p class="muted" style={{ margin: 0 }}>{isEmbedded() ? `A library, maps and an assistant on ${deviceWord()}. No internet needed.` : "A library, maps and tools on your own network. No internet needed."}</p>
         </div>
       </div>
       {status.apps.library && (
@@ -222,7 +222,7 @@ export function Assistant({ status }: { status: Status }) {
       <div class="card empty">
         <h1>Assistant</h1>
         <p>{!info.available ? (status.embedded ? "The assistant cannot run on this device." : "The AI program (Ollama) is not running on this computer.") : "No AI model is installed yet."}</p>
-        {status.signedIn ? <Link class="btn primary" href="/content">Add a model</Link> : <p class="small">The owner of this Outpost can add one.</p>}
+        {status.embedded && !info.available ? null : status.signedIn ? <Link class="btn primary" href="/content">Add a model</Link> : <p class="small">The owner of this Outpost can add one.</p>}
       </div>
     );
   // Answers are plain text with [S1] marks; models still add **bold** and

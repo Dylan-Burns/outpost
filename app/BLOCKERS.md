@@ -13,7 +13,9 @@ to tell me (or do) to clear it. Tick the box when it is done.
   TestFlight, the App Store. Not needed for: the simulators and the Mac build, which is where I test.
   To clear: enrol, then tell me the Team ID (10 characters, in Membership details).
 - [ ] **B2. Write to Kiwix about the licence** (plan 5.1). I have not sent anything in your name.
-  A draft is in `app/README.md` under "Letter to Kiwix". To clear: send it (or tell me to), and paste the reply.
+  A draft is in `app/README.md` under "Letter to Kiwix". You gave permission to send it from your Gmail, but
+  the Gmail connector needs you to sign in again (run `/mcp`); I tried again overnight and it refused. Sign in
+  and say "send it", or send the draft yourself, and paste the reply.
 - [x] **B3. Measure the AI models on a real iPhone and iPad** — done on an iPhone 17 Pro Max 2026-12-10 (results
   in `app/README.md`); not yet on an iPad (plug one in and say, and I will run `ModelMeasurementTests` on it).
   Was: (plan, Task 15). Waiting on B1. The model runner

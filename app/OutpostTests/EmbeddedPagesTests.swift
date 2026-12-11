@@ -12,7 +12,7 @@ final class EmbeddedPagesTests: XCTestCase {
     }
 
     private func assertNoComputerTalk(_ text: String, _ page: String, file: StaticString = #filePath, line: UInt = #line) {
-        for word in ["setup code", "sudo", "curl", "PowerShell", "Terminal", "password", "Sign out", "Sign in", "Ollama", "this computer"] {
+        for word in ["setup code", "sudo", "curl", "PowerShell", "Terminal", "password", "Sign out", "Sign in", "Ollama", "this computer", "your own network"] {
             XCTAssertFalse(text.localizedCaseInsensitiveContains(word), "\(page) says “\(word)”", file: file, line: line)
         }
     }
@@ -73,6 +73,15 @@ final class EmbeddedPagesTests: XCTestCase {
         try await waitUntil("the home page") { try await self.text(page).contains("Name, storage and the catalog.") }
         let home = try await text(page)
         assertNoComputerTalk(home, "Home")
+        XCTAssertTrue(home.contains("on this \(Device.kind)"), "Home does not say where the library is: \(home.prefix(300))")
+
+        // Where models cannot run, the assistant offers none to add.
+        if !HostBridge.canRunModels {
+            try await page.load(try XCTUnwrap(URL(string: "/assistant", relativeTo: node.dashboardURL)))
+            try await waitUntil("the assistant page") { try await self.text(page).contains("cannot run") }
+            let assistant = try await text(page)
+            XCTAssertFalse(assistant.contains("Add a model"), "the assistant offers a model it cannot run")
+        }
     }
 
     /// "1.2 GB" and the like, as the pages write sizes.
