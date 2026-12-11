@@ -3,7 +3,7 @@ import { api, streamChat, type Apps, type CatalogResponse, type Selection, type 
 import { JobSummary } from "./downloads";
 import { bytes, count, duration, libraryBase, newer } from "./format";
 import { CopyLine } from "./copyline";
-import { hostLines } from "./host";
+import { DeviceWord, deviceWord, hostLines, isEmbedded } from "./host";
 import { usePoll } from "./poll";
 import { Icon } from "./icons";
 import { CollectionsEditor, ModelsEditor, RegionsEditor, StorageBar, WikipediaEditor, plan, AppsEditor } from "./selection";
@@ -22,7 +22,7 @@ export function Home({ status }: { status: Status }) {
     { href: "/maps", icon: "map", title: "Maps", text: maps ? `${count(maps.regions.length, "region")}, no internet needed.` : "Street maps, no internet needed.", show: status.apps.maps },
     { href: "/assistant", icon: "chat", title: "Assistant", text: "Ask a question; the answer shows its sources.", show: status.apps.assistant },
     { href: "/content", icon: "sliders", title: "Content", text: "Add or remove subjects, maps and AI models.", show: status.signedIn },
-    { href: "/settings", icon: "gear", title: "Settings", text: "Who can read, your password, updates.", show: status.signedIn },
+    { href: "/settings", icon: "gear", title: "Settings", text: status.embedded ? "Name, storage and the catalog." : "Who can read, your password, updates.", show: status.signedIn },
   ];
   return (
     <div>
@@ -221,7 +221,7 @@ export function Assistant({ status }: { status: Status }) {
     return (
       <div class="card empty">
         <h1>Assistant</h1>
-        <p>{!info.available ? "The AI program (Ollama) is not running on this computer." : "No AI model is installed yet."}</p>
+        <p>{!info.available ? (status.embedded ? "The assistant cannot run on this device." : "The AI program (Ollama) is not running on this computer.") : "No AI model is installed yet."}</p>
         {status.signedIn ? <Link class="btn primary" href="/content">Add a model</Link> : <p class="small">The owner of this Outpost can add one.</p>}
       </div>
     );
@@ -248,7 +248,7 @@ export function Assistant({ status }: { status: Status }) {
       <div class="spread">
         <div>
           <h1>Assistant</h1>
-          <p class="muted small" style={{ margin: 0 }}>It runs on this computer and it can be wrong. Check the sources it lists, above all on medical or safety questions.</p>
+          <p class="muted small" style={{ margin: 0 }}>It runs on {deviceWord()} and it can be wrong. Check the sources it lists, above all on medical or safety questions.</p>
           {/* Always shown. Outpost's rules catch most ways people say they
               may harm themselves, but on fresh, indirect wording they caught
               26 of 60, and asking the local models instead swung between
@@ -260,7 +260,7 @@ export function Assistant({ status }: { status: Status }) {
           {status.signedIn && !info.models.some((m) => m.rank && m.rank < 4) && (
             <p class="muted small" style={{ margin: "0.4rem 0 0" }}>
               Tip: in Outpost&apos;s tests on emergency questions, Llama 3.2 3B and Phi-4 mini answered more accurately than the smallest model. If
-              this computer has 8 GB of memory or more, <Link href="/content">add one under Content</Link>.
+              {deviceWord()} has 8 GB of memory or more, <Link href="/content">add one under Content</Link>.
             </p>
           )}
         </div>
@@ -466,68 +466,85 @@ export function Settings({ status, refresh }: { status: Status; refresh: () => v
     }
   };
   const update = !!status.latestVersion && newer(status.latestVersion, status.version);
+  // Inside the Apple app the person holding the device is the owner: there
+  // is no password, nobody else reads, and updates come from the App Store.
+  const app = isEmbedded();
   return (
     <div class="stack">
       <h1>Settings</h1>
       <div class="grid cols-2">
         <section class="card">
-          <h2>Who can read</h2>
+          <h2>{app ? "This Outpost" : "Who can read"}</h2>
           <label class="field">
             <span>Name of this Outpost</span>
             <input type="text" value={s.nodeName} maxLength={60} onInput={(e) => setS({ ...s, nodeName: (e.target as HTMLInputElement).value })} />
           </label>
-          <label class="switch">
+          {!app && <label class="switch">
             <input type="checkbox" checked={s.publicAccess} onChange={(e) => setS({ ...s, publicAccess: (e.target as HTMLInputElement).checked })} />
             <span><strong>Anyone on your Wi-Fi can read</strong><br /><span class="small muted">The library, search and maps open without signing in. Turn this off to ask for the password for everything.</span></span>
-          </label>
-          <label class="switch">
+          </label>}
+          {!app && <label class="switch">
             <input type="checkbox" checked={s.assistantPublic} disabled={!s.publicAccess} onChange={(e) => setS({ ...s, assistantPublic: (e.target as HTMLInputElement).checked })} />
             <span><strong>Guests can use the assistant</strong><br /><span class="small muted">Every answer keeps this computer busy for a while. Turn this off on a slow machine.</span></span>
-          </label>
+          </label>}
           <label class="switch">
             <input type="checkbox" checked={s.checkForUpdates} onChange={(e) => setS({ ...s, checkForUpdates: (e.target as HTMLInputElement).checked })} />
-            <span><strong>Look for updates when there is internet</strong><br /><span class="small muted">Fetches the list of what is available and the newest version number from the Outpost website. Nothing about this Outpost is sent.</span></span>
+            <span><strong>{app ? "Look for new titles when there is internet" : "Look for updates when there is internet"}</strong><br /><span class="small muted">{app ? "Fetches the list of what is available from the Outpost website." : "Fetches the list of what is available and the newest version number from the Outpost website."} Nothing about this Outpost is sent.</span></span>
           </label>
           <div class="row"><button class="btn primary" onClick={save}>Save</button><span class="small muted">{msg}</span></div>
         </section>
-        <section class="card">
+        {!app && <section class="card">
           <h2>Password</h2>
           <form onSubmit={changePw}>
             <label class="field"><span>Current password</span><input type="password" autocomplete="current-password" value={pw.current} onInput={(e) => setPw({ ...pw, current: (e.target as HTMLInputElement).value })} required /></label>
             <label class="field"><span>New password</span><input type="password" autocomplete="new-password" minLength={10} value={pw.next} onInput={(e) => setPw({ ...pw, next: (e.target as HTMLInputElement).value })} required /></label>
             <div class="row"><button class="btn">Change password</button><span class="small muted">{pwMsg}</span></div>
           </form>
-        </section>
+        </section>}
         <section class="card">
           <h2>Software</h2>
           <table class="facts"><tbody>
             <tr><td>Outpost</td><td class="mono">{status.version}</td></tr>
-            <tr><td>Newest release</td><td class="mono">{status.latestVersion || "unknown (no internet?)"}</td></tr>
+            {!app && <tr><td>Newest release</td><td class="mono">{status.latestVersion || "unknown (no internet?)"}</td></tr>}
             <tr><td>Catalog</td><td class="mono">{sys?.catalog?.generated || "…"}</td></tr>
             <tr><td>Library</td><td>{sys?.library?.running ? `running, ${sys.library.books} titles` : "not running"}</td></tr>
-            <tr><td>AI program</td><td>{status.aiAvailable ? `Ollama ${status.aiVersion}` : "not installed"}</td></tr>
+            <tr><td>{app ? "Assistant" : "AI program"}</td><td>{status.aiAvailable ? (app ? status.aiVersion : `Ollama ${status.aiVersion}`) : app ? "cannot run on this device" : "not installed"}</td></tr>
           </tbody></table>
-          <p class={`small ${update ? "alert ok" : "muted"}`} style={{ marginTop: "0.8rem" }}>
-            {update ? `Version ${status.latestVersion} is out. ` : ""}To update, paste this line into {lines.adminWindow} on the Outpost computer. It keeps everything you downloaded and all your settings.
-          </p>
-          <CopyLine text={lines.update} />
+          {app ? (
+            <p class="small muted" style={{ marginTop: "0.8rem" }}>Outpost is updated from the App Store. Updates keep everything you downloaded and all your settings.</p>
+          ) : (
+            <>
+              <p class={`small ${update ? "alert ok" : "muted"}`} style={{ marginTop: "0.8rem" }}>
+                {update ? `Version ${status.latestVersion} is out. ` : ""}To update, paste this line into {lines.adminWindow} on the Outpost computer. It keeps everything you downloaded and all your settings.
+              </p>
+              <CopyLine text={lines.update} />
+            </>
+          )}
           <div class="row" style={{ marginTop: "0.8rem" }}><button class="btn small" onClick={refreshCatalog}>Look for new titles now</button><span class="small muted">{catMsg}</span></div>
         </section>
         <section class="card">
-          <h2>This computer</h2>
+          <h2>{DeviceWord()}</h2>
           {err && <p class="alert warn">{err}</p>}
           {sys && (
             <table class="facts"><tbody>
-              <tr><td>Name on the network</td><td>{sys.system.hostname} ({sys.system.os}/{sys.system.arch})</td></tr>
+              <tr><td>{app ? "Name" : "Name on the network"}</td><td>{sys.system.hostname} ({sys.system.os}/{sys.system.arch})</td></tr>
               <tr><td>Processor</td><td>{sys.system.cpu || "unknown"} · {sys.system.cores} cores</td></tr>
-              <tr><td>Memory</td><td class="mono">{bytes(sys.system.memBytes)}</td></tr>
-              <tr><td>Graphics</td><td>{sys.system.gpu || "none detected"}</td></tr>
+              <tr><td>{app ? "Memory for Outpost" : "Memory"}</td><td class="mono">{bytes(sys.system.memBytes)}</td></tr>
+              {!app && <tr><td>Graphics</td><td>{sys.system.gpu || "none detected"}</td></tr>}
               <tr><td>Storage</td><td><span class="mono">{bytes(sys.disk.free)}</span> free of <span class="mono">{bytes(sys.disk.total)}</span><div class="small muted">{sys.disk.path}</div></td></tr>
               <tr><td>Running for</td><td>{duration(sys.system.uptimeSeconds) || "just started"}</td></tr>
             </tbody></table>
           )}
         </section>
-        <section class="card whole-row">
+        {app ? (
+          <section class="card whole-row">
+            <h2>Remove Outpost</h2>
+            <p class="small" style={{ marginBottom: 0 }}>
+              Deleting the Outpost app from {deviceWord()} removes everything it downloaded and all its settings. To free space but keep the app,
+              remove titles, maps or AI models under <Link href="/content">Content</Link>.
+            </p>
+          </section>
+        ) : <section class="card whole-row">
           <h2>Remove Outpost</h2>
           <p class="small">
             <strong>Remove everything.</strong> Paste this line into {lines.adminWindow} on the Outpost computer. It takes away the program, everything you
@@ -543,7 +560,7 @@ export function Settings({ status, refresh }: { status: Status; refresh: () => v
           <p class="small muted" style={{ marginTop: "0.8rem", marginBottom: 0 }}>
             Ollama, the separate program behind the AI assistant, is not removed by either line.
           </p>
-        </section>
+        </section>}
       </div>
     </div>
   );

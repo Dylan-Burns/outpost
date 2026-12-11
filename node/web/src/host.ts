@@ -52,3 +52,35 @@ export function hostLines(): HostLines {
     getAI: "curl -fsSL https://ollama.com/install.sh | sh",
   };
 }
+
+// Inside the Apple app the device itself is the Outpost: there is no
+// Terminal, no password, and the pages say "this iPhone".
+let embedded = false;
+let deviceKind = "";
+
+/** Remember whether the node runs inside the Apple app, and on what. */
+export function setDevice(s: { embedded?: boolean; deviceKind?: string }) {
+  embedded = !!s.embedded;
+  deviceKind = s.deviceKind || "";
+}
+
+/** Whether the node runs inside the Apple app. */
+export function isEmbedded(): boolean {
+  return embedded;
+}
+
+/** The kind of device inside the Apple app ("iPhone", "iPad", "Mac"), or "". */
+export function device(): string {
+  return embedded ? deviceKind : "";
+}
+
+/** "this iPhone", "this iPad", "this Mac", or "this computer". */
+export function deviceWord(): string {
+  return embedded && deviceKind ? `this ${deviceKind}` : "this computer";
+}
+
+/** "This iPhone" and so on, to start a sentence. */
+export function DeviceWord(): string {
+  const w = deviceWord();
+  return w.charAt(0).toUpperCase() + w.slice(1);
+}

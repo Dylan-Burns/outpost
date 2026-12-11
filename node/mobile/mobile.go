@@ -209,7 +209,7 @@ func Start(cfg *Config, host Host) (*Node, error) {
 		DataDir: c.DataDir, MapsDir: dirs["maps"], AssetsDir: dirs["assets"],
 		SiteURL:   strings.TrimRight(c.Site, "/"),
 		SetupCode: func() string { return "" }, ClearSetupCode: func() {},
-		OwnerToken: owner, ReaderToken: reader,
+		OwnerToken: owner, ReaderToken: reader, DeviceKind: c.DeviceKind,
 		PDFExtract: hostPDF(host),
 	}
 

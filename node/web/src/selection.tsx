@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import type { Apps, Catalog, CatalogResponse, Category, Item, Selection } from "./api";
 import { bytes } from "./format";
 import { CopyLine } from "./copyline";
-import { hostLines } from "./host";
+import { deviceWord, hostLines, isEmbedded } from "./host";
 import { Icon } from "./icons";
 
 export const TIERS = ["essential", "standard", "comprehensive"] as const;
@@ -97,14 +97,16 @@ export function AppsEditor({ apps, setApps, aiAvailable, recheck }: { apps: Apps
     return () => clearInterval(t);
   }, [aiAvailable, recheck]);
   const rows: [keyof Apps, string, string, boolean][] = [
-    ["library", "Library", "Encyclopedias, manuals, books and lessons that anyone on your Wi-Fi can read and search in a browser.", true],
+    ["library", "Library", isEmbedded() ? "Encyclopedias, manuals, books and lessons to read and search with no internet." : "Encyclopedias, manuals, books and lessons that anyone on your Wi-Fi can read and search in a browser.", true],
     ["maps", "Maps", "Street maps of the places you choose. They work with no internet.", true],
     [
       "assistant",
       "AI assistant",
       aiAvailable
-        ? "Answers questions in plain words from your library, and shows where each answer came from. Runs on this computer only."
-        : "Answers questions in plain words from your library. It needs a free program called Ollama, which is not on this computer yet.",
+        ? `Answers questions in plain words from your library, and shows where each answer came from. Runs on ${deviceWord()} only.`
+        : isEmbedded()
+          ? "Answers questions in plain words from your library. It cannot run on this device."
+          : "Answers questions in plain words from your library. It needs a free program called Ollama, which is not on this computer yet.",
       aiAvailable,
     ],
   ];
@@ -119,7 +121,7 @@ export function AppsEditor({ apps, setApps, aiAvailable, recheck }: { apps: Apps
           <p class="muted small" style={{ margin: "0.3rem 0 0 1.6rem" }}>{desc}</p>
         </label>
       ))}
-      {!aiAvailable && (
+      {!aiAvailable && !isEmbedded() && (
         <div class="needs">
           <p class="small">
             <strong>To add the AI assistant,</strong> paste this line into {hostLines().userWindow} on the Outpost computer. It is Ollama’s own installer, from

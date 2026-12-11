@@ -16,8 +16,12 @@ export type Status = {
   aiAvailable: boolean;
   aiVersion: string;
   latestVersion: string;
-  /** The system the node runs on: "linux", "darwin" or "windows". */
+  /** The system the node runs on: "linux", "darwin", "windows" or "ios". */
   hostOS?: string;
+  /** Inside the Apple app: no sign-in, and the device is the Outpost. */
+  embedded?: boolean;
+  /** Inside the Apple app: "iPhone", "iPad" or "Mac". */
+  deviceKind?: string;
   csrf?: string;
 };
 
@@ -71,6 +75,8 @@ export type CatalogResponse = {
   outdated: string[] | null;
   disk: { free: number; total: number; used: number; partial: number };
   system: SystemInfo;
+  /** Inside the Apple app: a first selection that fits the device. */
+  pocket?: Selection;
 };
 
 export type Job = {

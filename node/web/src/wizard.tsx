@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, setCSRF, type Apps, type CatalogResponse, type Selection, type Status } from "./api";
 import { bytes } from "./format";
-import { hostLines } from "./host";
+import { DeviceWord, device, deviceWord, hostLines } from "./host";
 import { Logo } from "./icons";
 import { AppsEditor, CollectionsEditor, ModelsEditor, RegionsEditor, StorageBar, WikipediaEditor, defaultSelection, plan } from "./selection";
 
@@ -150,8 +150,9 @@ export function Wizard({ status, refresh, onDone }: { status: Status; refresh: (
   useEffect(() => {
     api.get<CatalogResponse>("/api/catalog").then((d) => {
       setData(d);
-      const s = defaultSelection(d.catalog);
-      if (status.aiAvailable) {
+      // Inside the Apple app the first selection is sized to the device.
+      const s = d.pocket ? { ...d.pocket, extra: d.pocket.extra || [] } : defaultSelection(d.catalog);
+      if (status.aiAvailable && !d.pocket) {
         const pick = suggestedModel(d.catalog.items, d.system.memBytes);
         if (pick) s.models = [pick.id];
       }
@@ -205,7 +206,7 @@ export function Wizard({ status, refresh, onDone }: { status: Status; refresh: (
           </label>
           <AppsEditor apps={apps} setApps={setApps} aiAvailable={status.aiAvailable} recheck={refresh} />
           <p class="small muted">
-            This computer: {data.system.cpu || data.system.arch}, {bytes(data.system.memBytes)} of memory, {bytes(data.disk.free)} free of{" "}
+            {DeviceWord()}: {data.system.cpu || data.system.arch}, {bytes(data.system.memBytes)} of memory, {bytes(data.disk.free)} free of{" "}
             {bytes(data.disk.total)}
             {data.system.gpu ? `, ${data.system.gpu}` : ""}.
           </p>
@@ -242,7 +243,7 @@ export function Wizard({ status, refresh, onDone }: { status: Status; refresh: (
         <section class="stack">
           <div>
             <h1>AI models</h1>
-            <p class="muted">A model is the brain of the assistant, and it runs on this computer. Bigger ones answer better but slower. Pick at least one.</p>
+            <p class="muted">A model is the brain of the assistant, and it runs on {deviceWord()}. Bigger ones answer better but slower. Pick at least one.</p>
           </div>
           <ModelsEditor c={data.catalog} sel={sel} setSel={setSel} memBytes={data.system.memBytes} installed={data.installed} />
         </section>
@@ -252,8 +253,11 @@ export function Wizard({ status, refresh, onDone }: { status: Status; refresh: (
           <div>
             <h1>Ready to download</h1>
             <p class="muted">
-              Outpost fetches everything by itself, smallest first, so there is something to read within minutes, and it checks every file. Keep this
-              computer on and connected until it finishes. If the connection drops, it carries on from where it stopped.
+              Outpost fetches everything by itself, smallest first, so there is something to read within minutes, and it checks every file.{" "}
+              {device() && device() !== "Mac"
+                ? `Keep ${deviceWord()} connected until it finishes. Titles and AI models carry on while it is locked; map regions are cut only while Outpost is open.`
+                : `Keep ${deviceWord()} on and connected until it finishes.`}{" "}
+              If the connection drops, it carries on from where it stopped.
             </p>
           </div>
           <div class="card">

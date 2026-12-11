@@ -3,6 +3,7 @@
 import { useEffect } from "preact/hooks";
 import { api, type Job, type Status } from "./api";
 import { bytes, duration } from "./format";
+import { device, deviceWord } from "./host";
 import { usePoll } from "./poll";
 import { Link } from "./router";
 
@@ -135,6 +136,9 @@ export function Downloads({ status }: { status: Status }) {
         {clearable && <button class="btn small" onClick={() => act("/api/jobs/clear")}>Clear finished</button>}
       </div>
       {err && <p class="alert warn" role="alert">Cannot reach Outpost just now. Still trying. ({err})</p>}
+      {device() && device() !== "Mac" && data.jobs.some((j) => j.kind === "map-region" && (j.state === "queued" || j.state === "running" || j.state === "waiting")) && (
+        <p class="alert">Map regions are cut piece by piece while Outpost is open. Keep it on screen until they finish; titles and AI models carry on while {deviceWord()} is locked.</p>
+      )}
 
       {t.count > 0 &&
         (finished ? (

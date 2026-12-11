@@ -57,6 +57,9 @@ type Server struct {
 	// OwnerToken is set by the Apple app: a request that carries it as the
 	// outpost_owner cookie is the administrator, and nobody else can be.
 	OwnerToken string
+	// DeviceKind is set by the Apple app: "iPhone", "iPad" or "Mac", so the
+	// pages can say "this iPhone".
+	DeviceKind string
 	// ReaderToken is set by the Apple app: a request that carries it as the
 	// outpost_reader cookie may read the library and nothing more.
 	ReaderToken string

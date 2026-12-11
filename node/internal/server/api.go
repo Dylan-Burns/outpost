@@ -57,6 +57,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	if s.embedded() {
 		// Inside the Apple app: no claiming, no sign-in, nothing public.
 		resp["embedded"] = true
+		resp["deviceKind"] = s.DeviceKind
 		resp["claimed"] = true
 		resp["publicAccess"] = false
 		resp["assistantPublic"] = false
@@ -70,6 +71,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 // latestVersion returns the newest released version, checked at most every
 // six hours and only when the owner allows update checks.
 func (s *Server) latestVersion() string {
+	if s.embedded() {
+		return "" // the app is updated from the App Store, not the website
+	}
 	var allowed bool
 	s.Store.View(func(st *state.State) { allowed = st.Settings.CheckForUpdates })
 	s.latestMu.Lock()

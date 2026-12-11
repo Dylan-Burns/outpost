@@ -3,7 +3,7 @@ import { lazy, Suspense } from "preact/compat";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import "./styles.css";
 import { api, setCSRF, type Status } from "./api";
-import { setHostOS } from "./host";
+import { setDevice, setHostOS } from "./host";
 import { Logo } from "./icons";
 import { Downloads } from "./downloads";
 import { Assistant, Content, Home, Library, Search, Settings } from "./pages";
@@ -21,6 +21,7 @@ function App() {
       (s) => {
         setCSRF(s.csrf);
         setHostOS(s.hostOS);
+        setDevice(s);
         setStatus(s);
         setErr("");
         document.title = s.nodeName ? `${s.nodeName} · Outpost` : "Outpost";
@@ -97,7 +98,8 @@ function App() {
               <Link key={href} href={href} aria-current={path === href ? "page" : undefined}>{label}</Link>
             ))}
           </nav>
-          {status.signedIn ? <button class="btn small" onClick={logout}>Sign out</button> : <Link class="btn small" href="/login">Sign in</Link>}
+          {/* Inside the Apple app the person holding the device is the owner. */}
+          {!status.embedded && (status.signedIn ? <button class="btn small" onClick={logout}>Sign out</button> : <Link class="btn small" href="/login">Sign in</Link>)}
         </div>
       </header>
       <main id="main">{page}</main>

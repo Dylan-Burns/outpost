@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -148,5 +149,17 @@ func TestPlantedOwnerCookieDoesNotLockOut(t *testing.T) {
 	e.s.ReaderToken = ""
 	if code, _ := e.do("GET", "/api/system", "", cookie(readerCookie, "")); code != 401 {
 		t.Fatalf("an empty reader cookie against an empty token: %d, want 401", code)
+	}
+}
+
+// The pages say "this iPhone" and never offer the website's updates: the app
+// is updated from the App Store.
+func TestStatusInTheApp(t *testing.T) {
+	e := embeddedEnv(t)
+	e.s.DeviceKind = "iPhone"
+	e.s.latest, e.s.latestAt = "9.9.9", time.Now() // as if the website named a newer release
+	_, st := e.do("GET", "/api/status", "", cookie(ownerCookie, testOwner))
+	if st["deviceKind"] != "iPhone" || st["latestVersion"] != "" {
+		t.Fatalf("deviceKind %v latestVersion %v", st["deviceKind"], st["latestVersion"])
 	}
 }
