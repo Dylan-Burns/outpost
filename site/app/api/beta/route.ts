@@ -10,6 +10,8 @@ const MAX_BODY = 2048;
 // for a person who mistyped, not for someone filling the list.
 const WINDOW_MS = 10 * 60 * 1000;
 const PER_WINDOW = 5;
+// However many instances run, the list takes at most this many an hour.
+const PER_HOUR_ALL = 300;
 const seen = new Map<string, number[]>();
 
 function limited(ip: string): boolean {
@@ -17,7 +19,10 @@ function limited(ip: string): boolean {
   const recent = (seen.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
   recent.push(now);
   seen.set(ip, recent);
-  if (seen.size > 10_000) seen.clear();
+  if (seen.size > 10_000) {
+    // Forget only addresses that have gone quiet, never the busy ones.
+    for (const [k, ts] of seen) if (now - ts[ts.length - 1] >= WINDOW_MS) seen.delete(k);
+  }
   return recent.length > PER_WINDOW;
 }
 
@@ -51,7 +56,8 @@ export async function POST(req: Request) {
   const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
   if (!origin || !host || new URL(origin).host !== host) return reply(403, { error: "Please use the form on projectoutpost.org." });
 
-  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "unknown";
+  // Vercel sets x-real-ip itself; a client cannot choose it.
+  const ip = req.headers.get("x-real-ip")?.trim() || "unknown";
   if (limited(ip)) return reply(429, { error: "Too many requests. Please try again in a few minutes." });
 
   const raw = await req.text();
@@ -71,6 +77,8 @@ export async function POST(req: Request) {
   try {
     const { sql, ready } = db();
     await ready;
+    const [{ n }] = await sql`SELECT count(*)::int AS n FROM beta_requests WHERE created_at > now() - interval '1 hour'`;
+    if (n >= PER_HOUR_ALL) return reply(429, { error: "Lots of people are asking right now. Please try again in an hour." });
     // Asking twice is fine: the first request stands, and the answer is the
     // same, so the form never tells anyone whose email is already listed.
     await sql`INSERT INTO beta_requests (first_name, last_name, email)
