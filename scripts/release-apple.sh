@@ -3,7 +3,8 @@
 #   scripts/release-apple.sh 1.6.0
 # Run it from a checkout of the release's tag (git checkout v1.6.0), after
 # scripts/release.sh. It needs:
-#   OUTPOST_TEAM        the Apple Developer team ID (10 characters)
+#   OUTPOST_TEAM        the Apple Developer team ID (10 characters); read from
+#                       ~/.config/outpost-release/apple-team when not set
 #   OUTPOST_ASC_KEY_ID  an App Store Connect API key's ID, whose file is
 #                       ~/.config/outpost-release/AuthKey_<ID>.p8
 #   OUTPOST_ASC_ISSUER  that key's issuer ID
@@ -15,6 +16,8 @@ VERSION="${1:?usage: scripts/release-apple.sh VERSION}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/app"
 need() { [ -n "${!1:-}" ] || { echo "$1 is not set (see the top of this script, and app/BLOCKERS.md)" >&2; exit 1; }; }
+TEAM_FILE="$HOME/.config/outpost-release/apple-team"
+if [ -z "${OUTPOST_TEAM:-}" ] && [ -f "$TEAM_FILE" ]; then OUTPOST_TEAM="$(tr -d '[:space:]' < "$TEAM_FILE")"; fi
 need OUTPOST_TEAM
 need OUTPOST_ASC_KEY_ID
 need OUTPOST_ASC_ISSUER

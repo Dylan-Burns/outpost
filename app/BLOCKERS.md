@@ -5,7 +5,10 @@ to tell me (or do) to clear it. Tick the box when it is done.
 
 ## Open
 
-- [ ] **B1. Apple Developer Program membership** (99 USD a year, developer.apple.com/programs).
+- [x] **B1. Apple Developer Program membership** — done 2026-12-10: team `6T87NBPXL4` (individual, Dylan Burns),
+  kept in `~/.config/outpost-release/apple-team` for the release script. Note: an individual account is the weaker
+  position under App Store guideline 5.1.1(ix) for health apps (plan, 5.3).
+  Was: (99 USD a year, developer.apple.com/programs).
   Needed for: running on a real iPhone or iPad for more than 7 days, the increased-memory entitlement,
   TestFlight, the App Store. Not needed for: the simulators and the Mac build, which is where I test.
   To clear: enrol, then tell me the Team ID (10 characters, in Membership details).
