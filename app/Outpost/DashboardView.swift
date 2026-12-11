@@ -75,7 +75,9 @@ struct DashboardView: View {
                             openWindow: { read($0) }, openOutside: { openURL($0) },
                             appAction: { act($0) },
                             onCreate: { webView = $0 })
-                        .ignoresSafeArea(.container, edges: .bottom)
+                        // The dashboard pads itself for the status bar and
+                        // the home indicator (viewport-fit=cover).
+                        .ignoresSafeArea()
                 }
                 .overlay(alignment: .top) {
                     if let failure = node.failure {
@@ -96,6 +98,7 @@ struct DashboardView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.ignoresSafeArea())
     }
 
     /// Something a page asked the app to do.

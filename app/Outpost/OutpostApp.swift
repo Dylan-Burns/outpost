@@ -37,6 +37,8 @@ struct OutpostApp: App {
         WindowGroup {
             DashboardView()
                 .environment(node)
+                // Outpost is black and white; its chrome is dark to match.
+                .preferredColorScheme(.dark)
                 // A ZIM file opened from Files, another app, or the Finder.
                 .onOpenURL { url in Task { await node.open(url) } }
                 .task {

@@ -71,6 +71,15 @@ struct WebView {
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = true
+        // Black behind the page until it draws, not a white flash: the
+        // dashboard is dark. Archive pages paint their own background.
+        #if os(iOS)
+        view.isOpaque = false
+        view.backgroundColor = .black
+        view.scrollView.backgroundColor = .black
+        #else
+        view.underPageBackgroundColor = .black
+        #endif
         #if DEBUG
         view.isInspectable = true
         #endif
