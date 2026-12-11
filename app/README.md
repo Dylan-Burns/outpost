@@ -46,9 +46,15 @@ frameworks, and generates the Xcode project. Then open `Outpost.xcodeproj`.
 
 ```
 scripts/build-apple.sh
-cd app && xcodebuild -project Outpost.xcodeproj -scheme Outpost -destination 'platform=iOS Simulator,name=iPhone 17' test
-cd app && xcodebuild -project Outpost.xcodeproj -scheme Outpost -destination 'platform=macOS' test
+scripts/test-apple.sh                 # iPhone and iPad simulators and this Mac
+scripts/test-apple.sh mac             # one of them
 ```
+
+`scripts/test-apple.sh` serves a small signed Outpost world on this machine (`node/mobile/cmd/apple-fixture`:
+a catalog signed with a key made for the run, one archive, a planet map to cut from, and the 19 MB test model)
+and runs `EndToEndTests`: a first run, the downloads, the internet going away, search, the reader, the map, an
+assistant answer (on the Mac and devices; the simulator has no llama.cpp), and starting again offline. The app
+trusts a test key only in debug builds.
 
 `MilestoneTests` downloads about 60 MB, so it runs only with `TEST_RUNNER_OUTPOST_NETWORK_TESTS=1`.
 

@@ -35,9 +35,16 @@ final class NodeController {
     /// ("resume"), to make a slow transition happen on purpose.
     @ObservationIgnored var pauseBefore: (@Sendable (String) async -> Void)?
 
-    init(dataDir: URL = NodeController.defaultDataDir, host: HostBridge = HostBridge()) {
+    /// The Outpost website, or a test fixture's address.
+    @ObservationIgnored let site: String
+    /// A test catalog's key (end-to-end tests); used only in debug builds.
+    @ObservationIgnored let testKey: String
+
+    init(dataDir: URL = NodeController.defaultDataDir, host: HostBridge = HostBridge(), site: String? = nil, testKey: String? = nil) {
         self.dataDir = dataDir
         self.host = host
+        self.site = site ?? ProcessInfo.processInfo.environment["OUTPOST_SITE"] ?? ""
+        self.testKey = testKey ?? ""
         #if os(macOS)
         // Quitting the Mac app stops the node cleanly: downloads keep their
         // place and the library closes its archives.
@@ -65,7 +72,10 @@ final class NodeController {
         let cfg = MobileConfig()
         cfg.dataDir = dataDir.path
         cfg.version = Device.version
-        cfg.site = ProcessInfo.processInfo.environment["OUTPOST_SITE"] ?? ""
+        cfg.site = site
+        #if DEBUG
+        cfg.testKey = testKey // a release build never trusts another catalog key
+        #endif
         cfg.deviceName = Device.name
         cfg.deviceKind = Device.kind
         cfg.memBytes = MemoryBudget.allowance()

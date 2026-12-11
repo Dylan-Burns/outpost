@@ -131,9 +131,20 @@ func ParseSigned(data, sig []byte, key ed25519.PublicKey) (*Catalog, error) {
 	return Parse(data)
 }
 
+// AllowLoopbackHTTP lets plain http addresses on 127.0.0.1 through, for the
+// Apple app's end-to-end tests (a fixture served on this device). Nothing
+// else ever sets it.
+var AllowLoopbackHTTP = false
+
 func httpsURL(s string) bool {
 	u, err := url.Parse(s)
-	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil
+	if err != nil || u.Host == "" || u.User != nil {
+		return false
+	}
+	if u.Scheme == "http" && AllowLoopbackHTTP {
+		return u.Hostname() == "127.0.0.1"
+	}
+	return u.Scheme == "https"
 }
 
 func (c *Catalog) validate() error {

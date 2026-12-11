@@ -45,6 +45,11 @@ type Config struct {
 	DeviceKind string // "iPhone", "iPad" or "Mac"
 	HasLLM     bool   // whether models can run here (false in the simulator)
 	LLMName    string // what runs them, e.g. "llama.cpp b13146"
+	// TestKey, set only by the app's end-to-end tests, is the public key of
+	// a test catalog served on 127.0.0.1 at Site. The node then takes its
+	// catalog from there instead of the one built in, and accepts plain
+	// http on 127.0.0.1. The app passes it only in debug builds.
+	TestKey string
 }
 
 // Host is the app. One object implements all of it. Calls may come from
@@ -165,15 +170,43 @@ func Start(cfg *Config, host Host) (*Node, error) {
 		}
 		return nil
 	})
-	key, err := sshsig.ParsePublicKey(release.PublicKey)
+	keyLine, embedded, embeddedSig := release.PublicKey, catalog.Embedded, catalog.EmbeddedSig
+	dl := jobs.NewDownloader("Outpost/" + c.Version + " (" + c.DeviceKind + "; +" + c.Site + ")")
+	dl.Transfer = hostTransfer(host)
+	catURL := strings.TrimRight(c.Site, "/") + "/catalog/v1/catalog.json"
+	if c.TestKey != "" {
+		// Test mode: the fixture's catalog, signed with the fixture's key.
+		catalog.AllowLoopbackHTTP = true
+		dl.AllowHTTP = true
+		keyLine = c.TestKey
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		embedded, err = dl.FetchSmall(ctx, catURL, 32<<20)
+		if err == nil {
+			embeddedSig, err = dl.FetchSmall(ctx, catURL+".sig", 64<<10)
+		}
+		cancel()
+		kept := filepath.Join(dirs["catalog"], "test-catalog.json")
+		if err == nil {
+			// Kept, so the app can start again with the fixture gone.
+			os.WriteFile(kept, embedded, 0o644)
+			os.WriteFile(kept+".sig", embeddedSig, 0o644)
+		} else if b, rerr := os.ReadFile(kept); rerr == nil {
+			if sig, serr := os.ReadFile(kept + ".sig"); serr == nil {
+				embedded, embeddedSig, err = b, sig, nil
+			}
+		}
+		if err != nil {
+			logw.Close()
+			return nil, fmt.Errorf("outpost: the test catalog: %w", err)
+		}
+		logger.Printf("test mode: catalog and key from %s", c.Site)
+	}
+	key, err := sshsig.ParsePublicKey(keyLine)
 	if err != nil {
 		logw.Close()
 		return nil, err
 	}
-	dl := jobs.NewDownloader("Outpost/" + c.Version + " (" + c.DeviceKind + "; +" + c.Site + ")")
-	dl.Transfer = hostTransfer(host)
-	catURL := strings.TrimRight(c.Site, "/") + "/catalog/v1/catalog.json"
-	prov, err := catalog.NewProvider(key, catalog.Embedded, catalog.EmbeddedSig, dirs["catalog"], catURL, dl.FetchSmall)
+	prov, err := catalog.NewProvider(key, embedded, embeddedSig, dirs["catalog"], catURL, dl.FetchSmall)
 	if err != nil {
 		logw.Close()
 		return nil, err

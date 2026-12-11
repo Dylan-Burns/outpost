@@ -378,3 +378,24 @@ func TestImportGoesIntoTheLibrary(t *testing.T) {
 		t.Fatal("importing a file that is not there succeeded")
 	}
 }
+
+// post sends a write as the dashboard does: with the owner's pass, from its
+// origin, with the CSRF token.
+func post(t *testing.T, n *Node, path, body string) int {
+	t.Helper()
+	_, st, err := get(t, n, n.DashboardURL()+"/api/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest("POST", n.DashboardURL()+path, strings.NewReader(body))
+	req.Header.Set("Cookie", "outpost_owner="+n.OwnerToken())
+	req.Header.Set("Origin", n.DashboardURL())
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-CSRF-Token", st["csrf"].(string))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}

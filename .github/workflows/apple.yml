@@ -1,0 +1,32 @@
+# The Apple app: builds the node as a framework, fetches the pinned Kiwix and
+# llama.cpp frameworks, and runs the app's tests on an iPhone simulator, an
+# iPad simulator and the Mac, with the end-to-end fixture served on the
+# runner. Nothing is signed for distribution; no key is in CI.
+name: apple
+on:
+  push:
+    paths: ["app/**", "node/**", "scripts/build-apple.sh", "scripts/test-apple.sh", "scripts/apple-pins.sh", ".github/workflows/apple.yml"]
+  pull_request:
+    paths: ["app/**", "node/**", "scripts/build-apple.sh", "scripts/test-apple.sh", "scripts/apple-pins.sh", ".github/workflows/apple.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with: { go-version-file: node/mobile/go.mod }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - run: brew install xcodegen
+      - run: xcodebuild -version && xcrun simctl list devices available | grep -E "iPhone|iPad" | head -20
+      - run: scripts/build-apple.sh
+      - name: Tests on iPhone, iPad and Mac
+        env:
+          # The runner's simulators; override if its Xcode names them otherwise.
+          OUTPOST_IPHONE: ${{ vars.OUTPOST_IPHONE || 'iPhone 17' }}
+          OUTPOST_IPAD: ${{ vars.OUTPOST_IPAD || 'iPad Pro 13-inch (M5)' }}
+        run: scripts/test-apple.sh iphone ipad mac

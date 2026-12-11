@@ -13,7 +13,7 @@ jobs:
         with: { node-version: 22 }
       - run: cd node/web && npm ci && npx tsc --noEmit && node build.mjs
       - run: cd node && go vet ./... && GOOS=windows go vet ./... && GOOS=ios GOARCH=arm64 go build ./internal/... && go test -race -timeout 30m ./...
-      - run: shellcheck -S warning install/install.sh scripts/release.sh scripts/build-apple.sh
+      - run: shellcheck -S warning install/install.sh scripts/release.sh scripts/build-apple.sh scripts/test-apple.sh
   # The node's own tests on Windows, where files, paths and services differ,
   # and a check that the Windows installer still reads as PowerShell 5.1.
   node-windows:
