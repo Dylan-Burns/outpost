@@ -25,6 +25,7 @@ import (
 
 	"github.com/Dylan-Burns/outpost/node/internal/auth"
 	"github.com/Dylan-Burns/outpost/node/internal/catalog"
+	"github.com/Dylan-Burns/outpost/node/internal/fsutil"
 	"github.com/Dylan-Burns/outpost/node/internal/jobs"
 	"github.com/Dylan-Burns/outpost/node/internal/kiwix"
 	"github.com/Dylan-Burns/outpost/node/internal/localai"
@@ -91,6 +92,10 @@ type Host interface {
 	// LLMInterrupt stops the answer being written at once, from any thread,
 	// before the model is unloaded.
 	LLMInterrupt()
+	// FreeSpace returns the bytes free at path for downloads the person
+	// asked for, as the system counts them (space it would free on request
+	// included), or -1 if it cannot tell.
+	FreeSpace(path string) int64
 }
 
 // ProgressSink receives how much of a transfer has arrived.
@@ -184,6 +189,7 @@ func Start(cfg *Config, host Host) (*Node, error) {
 	keyLine, embedded, embeddedSig := release.PublicKey, catalog.Embedded, catalog.EmbeddedSig
 	dl := jobs.NewDownloader("Outpost/" + c.Version + " (" + c.DeviceKind + "; +" + c.Site + ")")
 	useHost(dl, host)
+	useHostSpace(host)
 	catURL := strings.TrimRight(c.Site, "/") + "/catalog/v1/catalog.json"
 	if c.TestKey != "" {
 		// Test mode: the fixture's catalog, signed with the fixture's key.
@@ -546,6 +552,16 @@ func (r hostRunner) Load(path string, contextTokens int) error {
 }
 func (r hostRunner) Unload()    { r.h.LLMUnload() }
 func (r hostRunner) Interrupt() { r.h.LLMInterrupt() }
+
+// useHostSpace has the node count free space as the system does.
+func useHostSpace(h Host) {
+	fsutil.SetFreeSpace(func(path string) (uint64, bool) {
+		if n := h.FreeSpace(path); n >= 0 {
+			return uint64(n), true
+		}
+		return 0, false
+	})
+}
 
 // useHost has the app's background transfer service bring downloads.
 func useHost(dl *jobs.Downloader, h Host) {

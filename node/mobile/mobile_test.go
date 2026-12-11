@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Dylan-Burns/outpost/node/internal/fsutil"
 	"github.com/Dylan-Burns/outpost/node/internal/jobs"
 	"github.com/Dylan-Burns/outpost/node/internal/localai"
 )
@@ -117,6 +118,16 @@ func (h *fakeHost) TransferDiscard(partPath string) {
 	h.discards = append(h.discards, partPath)
 	h.mu.Unlock()
 }
+func (h *fakeHost) FreeSpace(string) int64 { return 7_000_000_000_000 }
+
+func TestFreeSpaceComesFromTheHost(t *testing.T) {
+	useHostSpace(&fakeHost{})
+	t.Cleanup(func() { fsutil.SetFreeSpace(nil) })
+	if free, _, _ := fsutil.DiskSpace(t.TempDir()); free != 7_000_000_000_000 {
+		t.Fatalf("free %d, want the host's", free)
+	}
+}
+
 func (h *fakeHost) LLMInterrupt() { h.mu.Lock(); h.interrupts++; h.mu.Unlock() }
 
 // The node's downloads and models reach the app's calls for them: how much

@@ -7,9 +7,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// DiskSpace reports the bytes available to the account the node runs as and
+// diskSpace reports the bytes available to the account the node runs as and
 // the total size of the volume holding path.
-func DiskSpace(path string) (free, total uint64, err error) {
+func diskSpace(path string) (free, total uint64, err error) {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return 0, 0, err

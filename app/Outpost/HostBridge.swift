@@ -50,6 +50,15 @@ final class HostBridge: NSObject, MobileHostProtocol, @unchecked Sendable {
         if let partPath { transfers.cancel(partPath: partPath) }
     }
 
+    /// Bytes free at `path` for downloads the person asked for, as iOS
+    /// counts them (space it would free on request included); -1 if unknown.
+    func freeSpace(_ path: String?) -> Int64 {
+        guard let path, FileManager.default.fileExists(atPath: path) else { return -1 }
+        let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        guard let n = values?.volumeAvailableCapacityForImportantUsage, n > 0 else { return -1 }
+        return n
+    }
+
     func transferHeld(_ partPath: String?) -> Int64 {
         partPath.map { transfers.held(partPath: $0) } ?? 0
     }

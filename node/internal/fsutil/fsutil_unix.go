@@ -4,9 +4,9 @@ package fsutil
 
 import "syscall"
 
-// DiskSpace reports the bytes available to unprivileged users and the total
+// diskSpace reports the bytes available to unprivileged users and the total
 // size of the filesystem holding path.
-func DiskSpace(path string) (free, total uint64, err error) {
+func diskSpace(path string) (free, total uint64, err error) {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(path, &st); err != nil {
 		return 0, 0, err

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 )
 
 // WriteFileAtomic writes data to path via a temporary file, fsync and rename,
@@ -120,4 +121,33 @@ func deviceName(name string) bool {
 		return stem[3] >= '0' && stem[3] <= '9'
 	}
 	return false
+}
+
+var freeSpace atomic.Pointer[func(path string) (uint64, bool)]
+
+// SetFreeSpace has DiskSpace report free space as f counts it, when f can
+// tell: the Apple app counts as iOS does for downloads the person asked for,
+// including space the system would free on request. nil goes back to the
+// filesystem's own count.
+func SetFreeSpace(f func(path string) (uint64, bool)) {
+	if f == nil {
+		freeSpace.Store(nil)
+		return
+	}
+	freeSpace.Store(&f)
+}
+
+// DiskSpace reports the bytes free for the node's files and the total size
+// of the filesystem holding path.
+func DiskSpace(path string) (free, total uint64, err error) {
+	free, total, err = diskSpace(path)
+	if err != nil {
+		return free, total, err
+	}
+	if f := freeSpace.Load(); f != nil {
+		if n, ok := (*f)(path); ok {
+			free = n
+		}
+	}
+	return free, total, nil
 }

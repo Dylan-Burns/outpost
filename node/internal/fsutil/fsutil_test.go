@@ -54,3 +54,21 @@ func TestDiskSpace(t *testing.T) {
 		t.Fatalf("free=%d total=%d err=%v", free, total, err)
 	}
 }
+
+// The Apple app reports free space as iOS counts it for downloads the person
+// asked for (space the system would free on request included); statfs does
+// not count that.
+func TestFreeSpaceFromTheHost(t *testing.T) {
+	dir := t.TempDir()
+	_, total, _ := DiskSpace(dir)
+	SetFreeSpace(func(string) (uint64, bool) { return 123, true })
+	t.Cleanup(func() { SetFreeSpace(nil) })
+	free, total2, err := DiskSpace(dir)
+	if err != nil || free != 123 || total2 != total {
+		t.Fatalf("free %d total %d (want 123, %d): %v", free, total2, total, err)
+	}
+	SetFreeSpace(func(string) (uint64, bool) { return 0, false })
+	if free, _, _ := DiskSpace(dir); free == 123 {
+		t.Fatal("a host that cannot tell still overrode statfs")
+	}
+}

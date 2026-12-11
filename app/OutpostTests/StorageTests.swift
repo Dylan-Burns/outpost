@@ -69,4 +69,16 @@ final class StorageTests: XCTestCase {
         await node.open(file)
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "the person's own file was deleted")
     }
+
+    /// Free space is counted as iOS counts it for downloads the person asked
+    /// for, which includes space the system would free on request: never
+    /// less than what the filesystem itself reports free.
+    func testFreeSpaceForDownloads() throws {
+        let dir = temporaryFolder(self)
+        let free = HostBridge().freeSpace(dir.path)
+        XCTAssertGreaterThan(free, 0)
+        let fs = try FileManager.default.attributesOfFileSystem(forPath: dir.path)[.systemFreeSize] as? Int64 ?? 0
+        XCTAssertGreaterThanOrEqual(free, fs / 2, "far below the filesystem's own count")
+        XCTAssertEqual(HostBridge().freeSpace("/no/such/place"), -1)
+    }
 }
