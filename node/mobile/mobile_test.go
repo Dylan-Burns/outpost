@@ -359,3 +359,22 @@ func (h *recordingHost) LLMChat(m, o string, sink TokenSink) error {
 	h.passed = append(h.passed, sink)
 	return nil
 }
+
+// A ZIM file opened from Files goes into the library.
+func TestImportGoesIntoTheLibrary(t *testing.T) {
+	n, h, dir := start(t)
+	src := filepath.Join(t.TempDir(), "Field Manual.zim")
+	os.WriteFile(src, append([]byte{0x5A, 0x49, 0x4D, 0x04}, make([]byte, 1000)...), 0o644)
+	if err := n.ImportZIM(src); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(dir, "content", "zim", "field-manual.zim")
+	waitFor(t, func() bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return len(h.sets) > 0 && strings.Contains(h.sets[len(h.sets)-1], want)
+	}, "the library to list the imported archive")
+	if err := n.ImportZIM(filepath.Join(t.TempDir(), "missing.zim")); err == nil {
+		t.Fatal("importing a file that is not there succeeded")
+	}
+}

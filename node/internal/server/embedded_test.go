@@ -57,6 +57,7 @@ func TestStrangerGetsNothing(t *testing.T) {
 		"GET /api/catalog", "POST /api/selection", "POST /api/setup/complete", "GET /api/jobs",
 		"POST /api/jobs/x/cancel", "POST /api/jobs/x/retry", "POST /api/jobs/clear", "POST /api/updates/apply",
 		"POST /api/catalog/refresh", "GET /api/system", "PUT /api/settings", "POST /api/password",
+		"POST /api/imports/remove",
 	}
 	// Every route the server registers is in the list above, so one added
 	// later cannot be forgotten here.
@@ -161,5 +162,20 @@ func TestStatusInTheApp(t *testing.T) {
 	_, st := e.do("GET", "/api/status", "", cookie(ownerCookie, testOwner))
 	if st["deviceKind"] != "iPhone" || st["latestVersion"] != "" {
 		t.Fatalf("deviceKind %v latestVersion %v", st["deviceKind"], st["latestVersion"])
+	}
+}
+
+// An archive added from a file is removed on purpose, from Content; nothing
+// else can be removed this way.
+func TestRemoveImported(t *testing.T) {
+	e := embeddedEnv(t)
+	owner := cookie(ownerCookie, testOwner)
+	_, st := e.do("GET", "/api/status", "", owner)
+	hdr := map[string]string{"Cookie": owner["Cookie"], "X-CSRF-Token": st["csrf"].(string)}
+	if code, m := e.do("POST", "/api/imports/remove", `{"id":"imported:field-manual.zim"}`, hdr); code != 200 {
+		t.Fatalf("removing an imported archive: %d %v", code, m)
+	}
+	if code, _ := e.do("POST", "/api/imports/remove", `{"id":"wikipedia_en_top_maxi"}`, hdr); code != 400 {
+		t.Fatalf("removing a catalog item this way: %d, want 400", code)
 	}
 }

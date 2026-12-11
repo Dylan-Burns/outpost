@@ -14,6 +14,8 @@ final class NodeController {
     private(set) var dashboardURL: URL?
     private(set) var libraryURL: URL?
     private(set) var failure: String?
+    /// A short message for the person: what happened to a file they opened.
+    var notice: String?
     /// Changes each time the addresses move, so web views can follow.
     private(set) var generation = 0
 
@@ -69,7 +71,7 @@ final class NodeController {
         let dir = dataDir
         let result: Result<MobileNode, Error> = await Task.detached(priority: .userInitiated) {
             do {
-                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try Storage.prepare(dir)
                 var error: NSError?
                 guard let node = MobileStart(cfg, host, &error) else {
                     throw error ?? HostError.failed("Outpost could not start.")
@@ -119,6 +121,29 @@ final class NodeController {
         transition = task
         await task.value
         return result
+    }
+
+    /// Adds a ZIM file the person opened (from Files, the Finder, or the
+    /// app's own "Add a ZIM file") to the library.
+    func open(_ url: URL) async {
+        guard let node else { return }
+        let name = url.deletingPathExtension().lastPathComponent
+        let scoped = url.startAccessingSecurityScopedResource()
+        let error: Error? = await Task.detached {
+            do { try node.importZIM(url.path); return nil } catch { return error }
+        }.value
+        if scoped { url.stopAccessingSecurityScopedResource() }
+        // A file handed over by another app was copied into the Inbox for us.
+        if url.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: url) }
+        if let error {
+            notice = "“\(url.lastPathComponent)” could not be added: \(Self.sentence(error.localizedDescription))"
+        } else {
+            notice = "Added “\(name)” to the library."
+        }
+    }
+
+    private static func sentence(_ s: String) -> String {
+        s.hasSuffix(".") ? s : s + "."
     }
 
     /// While downloads run and the app is open, the screen stays on: map

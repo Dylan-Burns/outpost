@@ -392,6 +392,14 @@ func (n *Node) Suspend() {
 // have changed: read them again afterwards.
 func (n *Node) Resume() error { return n.listen() }
 
+// ImportZIM copies a ZIM file the person opened (from Files, or a Mac's
+// Finder) into the library. A file that is not an archive the library can
+// open is refused, and nothing of it is kept.
+func (n *Node) ImportZIM(path string) error {
+	_, err := n.jm.Import(n.ctx, path)
+	return err
+}
+
 // FreeMemory unloads the model, for when the system is short of memory.
 func (n *Node) FreeMemory() { n.ai.Unload() }
 

@@ -23,6 +23,8 @@ struct OutpostApp: App {
         WindowGroup {
             DashboardView()
                 .environment(node)
+                // A ZIM file opened from Files, another app, or the Finder.
+                .onOpenURL { url in Task { await node.open(url) } }
                 .task {
                     // As the host of the unit tests the app starts no node of
                     // its own: each test starts the one it needs.

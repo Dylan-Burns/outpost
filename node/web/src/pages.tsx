@@ -6,7 +6,7 @@ import { CopyLine } from "./copyline";
 import { DeviceWord, deviceWord, hostLines, isEmbedded } from "./host";
 import { usePoll } from "./poll";
 import { Icon } from "./icons";
-import { CollectionsEditor, ModelsEditor, RegionsEditor, StorageBar, WikipediaEditor, plan, AppsEditor } from "./selection";
+import { CollectionsEditor, IMPORTED, ModelsEditor, RegionsEditor, StorageBar, WikipediaEditor, plan, AppsEditor } from "./selection";
 import { navigate, Link } from "./router";
 
 type Book = { id: string; title: string; description: string; path: string; size: number; date: string; category: string; notice?: string };
@@ -411,6 +411,7 @@ export function Content({ status, refresh }: { status: Status; refresh: () => vo
       {tab === "apps" && <AppsEditor apps={apps} setApps={setApps} aiAvailable={status.aiAvailable} recheck={refresh} />}
       {tab === "collections" && (apps.library ? <CollectionsEditor c={data.catalog} sel={sel} setSel={setSel} installed={data.installed} /> : <p class="alert">The library is switched off. Turn it on under “What it does”.</p>)}
       {tab === "wikipedia" && (apps.library ? <WikipediaEditor c={data.catalog} sel={sel} setSel={setSel} installed={data.installed} /> : <p class="alert">The library is switched off. Turn it on under “What it does”.</p>)}
+      <Imported data={data} reload={reload} />
       {tab === "maps" && (apps.maps ? <RegionsEditor c={data.catalog} sel={sel} setSel={setSel} installed={data.installed} /> : <p class="alert">Maps are switched off. Turn them on under “What it does”.</p>)}
       {tab === "models" && (apps.assistant ? <ModelsEditor c={data.catalog} sel={sel} setSel={setSel} memBytes={data.system.memBytes} installed={data.installed} /> : <p class="alert">{status.embedded && !status.aiAvailable ? "The assistant cannot run on this device." : <>The assistant is switched off{status.aiAvailable ? ". Turn it on under “What it does”." : ", and Ollama, the program it needs, is not on this computer yet. “What it does” shows the line that installs it."}</>}</p>)}
       <div class="wizard-nav spread">
@@ -563,5 +564,43 @@ export function Settings({ status, refresh }: { status: Status; refresh: () => v
         </section>}
       </div>
     </div>
+  );
+}
+
+/** Archives the person added from a file (the app's "Open ZIM File"), with a
+ * way to remove each. Shown only when there are any. */
+function Imported({ data, reload }: { data: CatalogResponse; reload: () => void }) {
+  const [msg, setMsg] = useState("");
+  const list = Object.values(data.installed).filter((i) => i.id.startsWith(IMPORTED));
+  // Inside the Apple app a ZIM file from Files can be added too.
+  if (list.length === 0) {
+    return isEmbedded() ? (
+      <p class="small muted" style={{ margin: 0 }}>Have a ZIM file already? <a href="outpost-app:add-zim">Add it to the library</a>.</p>
+    ) : null;
+  }
+  const remove = async (id: string) => {
+    try {
+      await api.post("/api/imports/remove", { id });
+      setMsg("Removing. See Downloads.");
+      reload();
+    } catch (e: any) {
+      setMsg(e.message);
+    }
+  };
+  return (
+    <section class="card">
+      <h2>Added from files</h2>
+      <table class="facts"><tbody>
+        {list.map((i) => (
+          <tr key={i.id}>
+            <td>{i.file}</td>
+            <td class="mono">{bytes(i.size)}</td>
+            <td><button class="btn small" onClick={() => remove(i.id)}>Remove</button></td>
+          </tr>
+        ))}
+      </tbody></table>
+      {msg && <p class="small muted" style={{ marginBottom: 0 }}>{msg}</p>}
+      {isEmbedded() && <p class="small" style={{ marginBottom: 0 }}><a href="outpost-app:add-zim">Add another ZIM file</a></p>}
+    </section>
   );
 }

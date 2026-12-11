@@ -49,11 +49,15 @@ export function defaultSelection(c: Catalog): Selection {
 
 export type Plan = { want: Set<string>; add: string[]; remove: string[]; addBytes: number; removeBytes: number; totalBytes: number };
 
+/** The id of an archive added from a file starts with this. */
+export const IMPORTED = "imported:";
+
 export function plan(data: CatalogResponse, sel: Selection, apps: Apps): Plan {
   const items = itemMap(data.catalog);
   const want = resolve(data.catalog, sel, apps);
   const add = [...want].filter((id) => !data.installed[id]);
-  const remove = Object.keys(data.installed).filter((id) => !want.has(id));
+  // Archives the person added from a file are theirs: the selection never removes them.
+  const remove = Object.keys(data.installed).filter((id) => !want.has(id) && !id.startsWith(IMPORTED));
   const removeBytes = remove.reduce((n, id) => n + (data.installed[id]?.size || 0), 0);
   return { want, add, remove, addBytes: sizeOf(items, add), removeBytes, totalBytes: sizeOf(items, want) };
 }

@@ -9,6 +9,7 @@ struct LinkRouter {
         case reader    // open it in the reader
         case outside   // hand it to the system (the browser, Mail)
         case blocked   // do nothing
+        case app(String) // something only the app can do, asked for by a page
     }
 
     var dashboard: URL?
@@ -22,6 +23,9 @@ struct LinkRouter {
             return .stay
         case "mailto", "tel", "sms":
             return .outside
+        case "outpost-app":
+            // Only the dashboard may ask; an archive page cannot.
+            return inReader ? .blocked : .app(url.absoluteString.replacingOccurrences(of: "outpost-app:", with: ""))
         case "http", "https":
             break
         default:

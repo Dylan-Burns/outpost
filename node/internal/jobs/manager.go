@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -51,6 +52,9 @@ type Manager struct {
 	RetryDelay time.Duration
 	// Reserve is the free space kept untouched on the data disk.
 	Reserve int64
+	// Free reports the free and total bytes where a path is; nil means
+	// fsutil.DiskSpace.
+	Free func(path string) (free, total uint64, err error)
 
 	mu      sync.Mutex
 	live    map[string]*Live
@@ -230,7 +234,9 @@ func (m *Manager) Apply(want []string) error {
 			}
 		}
 		for id := range s.Installed {
-			if !wantSet[id] {
+			// An archive the person added themselves is not the catalog's
+			// to take away.
+			if !wantSet[id] && !strings.HasPrefix(id, ImportedPrefix) {
 				removes = append(removes, id)
 			}
 		}
@@ -586,7 +592,11 @@ func (m *Manager) fetch(ctx context.Context, jobID string, it *catalog.Item, par
 }
 
 func (m *Manager) checkSpace(need int64) error {
-	free, _, err := fsutil.DiskSpace(m.Paths.Downloads)
+	diskSpace := m.Free
+	if diskSpace == nil {
+		diskSpace = fsutil.DiskSpace
+	}
+	free, _, err := diskSpace(m.Paths.Downloads)
 	if err != nil {
 		return nil // cannot tell; let the write fail if it must
 	}
@@ -966,16 +976,7 @@ func (m *Manager) rebuildLibrary(ctx context.Context) {
 	if m.Kiwix == nil || !m.Kiwix.Available() {
 		return
 	}
-	var files []string
-	m.Store.View(func(s *state.State) {
-		for _, in := range s.Installed {
-			if in.Kind == catalog.KindZim {
-				files = append(files, in.File)
-			}
-		}
-	})
-	sort.Strings(files)
-	if err := m.Kiwix.Rebuild(ctx, files); err != nil {
+	if err := m.Kiwix.Rebuild(ctx, m.installedZims()); err != nil {
 		m.logf("library: %v", err)
 	}
 }

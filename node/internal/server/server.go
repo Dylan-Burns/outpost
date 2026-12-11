@@ -126,6 +126,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/jobs/clear", s.admin(s.handleJobsClear))
 	mux.HandleFunc("POST /api/updates/apply", s.admin(s.handleUpdatesApply))
 	mux.HandleFunc("POST /api/catalog/refresh", s.admin(s.handleCatalogRefresh))
+	mux.HandleFunc("POST /api/imports/remove", s.admin(s.handleImportRemove))
 	mux.HandleFunc("GET /api/system", s.admin(s.handleSystem))
 	mux.HandleFunc("PUT /api/settings", s.admin(s.handleSettings))
 	mux.HandleFunc("POST /api/password", s.account(s.admin(s.handlePassword)))

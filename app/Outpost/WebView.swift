@@ -13,6 +13,8 @@ struct WebView {
     var openWindow: ((URL) -> Void)?
     /// Called with a link that leaves Outpost.
     var openOutside: ((URL) -> Void)?
+    /// Called when a page asks the app to do something (outpost-app:...).
+    var appAction: ((String) -> Void)?
     var onCreate: ((WKWebView) -> Void)?
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
@@ -39,6 +41,7 @@ struct WebView {
             case .reader: parent.openWindow?(url); decisionHandler(.cancel)
             case .outside: parent.openOutside?(url); decisionHandler(.cancel)
             case .blocked: decisionHandler(.cancel)
+            case .app(let action): parent.appAction?(action); decisionHandler(.cancel)
             }
         }
 
@@ -50,6 +53,7 @@ struct WebView {
             case .reader: parent.openWindow?(url)
             case .outside: parent.openOutside?(url)
             case .blocked: break
+            case .app(let action): parent.appAction?(action)
             }
             return nil
         }

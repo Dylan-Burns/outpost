@@ -19,6 +19,8 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(router.route(URL(string: "about:blank")!), .stay)
         XCTAssertEqual(router.route(URL(string: "javascript:alert(1)")!), .blocked)
         XCTAssertEqual(router.route(URL(string: "file:///etc/passwd")!), .blocked)
+        // The pages ask the app for what only it can do.
+        XCTAssertEqual(router.route(URL(string: "outpost-app:add-zim")!), .app("add-zim"))
     }
 
     /// Inside the reader, archive pages stay in the reader, and a link back

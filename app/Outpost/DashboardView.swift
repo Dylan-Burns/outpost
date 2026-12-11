@@ -10,13 +10,15 @@ struct DashboardView: View {
     #endif
     @State private var configuration: WKWebViewConfiguration?
     @State private var reading: ReaderPage?
+    @State private var choosingZIM = false
 
     var body: some View {
         Group {
             if let url = node.dashboardURL, let configuration {
                 WebView(url: url, reloadKey: node.generation, configuration: configuration,
                         router: LinkRouter(dashboard: node.dashboardURL, library: node.libraryURL),
-                        openWindow: { read($0) }, openOutside: { openURL($0) })
+                        openWindow: { read($0) }, openOutside: { openURL($0) },
+                        appAction: { if $0 == "add-zim" { choosingZIM = true } })
                     .ignoresSafeArea(.container, edges: .bottom)
                     .overlay(alignment: .top) {
                         if let failure = node.failure {
@@ -33,6 +35,12 @@ struct DashboardView: View {
             } else {
                 ProgressView("Starting Outpost…")
             }
+        }
+        .fileImporter(isPresented: $choosingZIM, allowedContentTypes: [.zim]) { result in
+            if case .success(let url) = result { Task { await node.open(url) } }
+        }
+        .alert(node.notice ?? "", isPresented: Binding(get: { node.notice != nil }, set: { if !$0 { node.notice = nil } })) {
+            Button("OK", role: .cancel) {}
         }
         #if os(iOS)
         .sheet(item: $reading) { page in

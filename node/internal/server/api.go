@@ -17,6 +17,7 @@ import (
 	"github.com/Dylan-Burns/outpost/node/internal/auth"
 	"github.com/Dylan-Burns/outpost/node/internal/catalog"
 	"github.com/Dylan-Burns/outpost/node/internal/fsutil"
+	"github.com/Dylan-Burns/outpost/node/internal/jobs"
 	"github.com/Dylan-Burns/outpost/node/internal/state"
 	"github.com/Dylan-Burns/outpost/node/internal/sysinfo"
 )
@@ -598,6 +599,26 @@ func (s *Server) handleUpdatesApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "queued": n})
+}
+
+// handleImportRemove removes an archive the person added from a file. The
+// catalog's own items are removed through the selection instead.
+func (s *Server) handleImportRemove(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID string `json:"id"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if !strings.HasPrefix(req.ID, jobs.ImportedPrefix) || len(req.ID) > 200 {
+		writeErr(w, http.StatusBadRequest, "only an archive added from a file can be removed here")
+		return
+	}
+	if err := s.Jobs.Enqueue(req.ID, "remove"); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleCatalogRefresh(w http.ResponseWriter, r *http.Request) {

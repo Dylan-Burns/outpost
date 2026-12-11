@@ -11,8 +11,13 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
+
+// ErrDiskFull means the device filled up during a download. What had
+// arrived is removed, so the space is free again.
+var ErrDiskFull = errPermanent{errors.New("not enough disk space: the device filled up during the download. Remove something under Content, then try again")}
 
 // ErrChecksum means the bytes downloaded do not match the catalog's SHA-256.
 var ErrChecksum = errors.New("checksum mismatch: the downloaded file is not the one the catalog names")
@@ -175,6 +180,11 @@ func (d *Downloader) fetch(ctx context.Context, url, partPath, wantSHA string, s
 				n, rerr := body.Read(buf)
 				if n > 0 {
 					if _, werr := f.Write(buf[:n]); werr != nil {
+						if errors.Is(werr, syscall.ENOSPC) {
+							f.Close()
+							os.Remove(partPath)
+							return ErrDiskFull
+						}
 						return errPermanent{fmt.Errorf("writing to disk: %w", werr)}
 					}
 					h.Write(buf[:n])
@@ -349,6 +359,10 @@ func (d *Downloader) fetchByTransfer(ctx context.Context, url, partPath, wantSHA
 	if err := d.Transfer(ctx, url, partPath, size, progress); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if errors.Is(err, syscall.ENOSPC) {
+			os.Remove(partPath)
+			return ErrDiskFull
 		}
 		return err
 	}
