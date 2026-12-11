@@ -2,6 +2,7 @@
 // Both ask the server once a second, so what they show is what is happening.
 import { useEffect } from "preact/hooks";
 import { api, type Job, type Status } from "./api";
+import { estimate, rounded } from "./eta";
 import { bytes, duration } from "./format";
 import { device, deviceWord } from "./host";
 import { usePoll } from "./poll";
@@ -9,12 +10,15 @@ import { Link } from "./router";
 
 /** What every download adds up to. Removals and cancelled jobs are left out. */
 export function totals(jobs: Job[]) {
-  const t = { count: 0, ready: 0, failed: 0, active: 0, size: 0, done: 0, speed: 0, left: 0 };
+  const t = { count: 0, ready: 0, failed: 0, active: 0, size: 0, done: 0, speed: 0, left: 0, eta: undefined as number | undefined };
+  const rows: { id: string; done: number; moving: boolean }[] = [];
   for (const j of jobs) {
     if (j.action !== "install" || j.state === "cancelled") continue;
     const size = j.live?.total || j.size || 0;
     t.count++;
     t.size += size;
+    const moving = j.state === "running" && j.live?.phase === "downloading";
+    rows.push({ id: j.id, done: j.state === "done" ? size : j.live?.done || 0, moving });
     if (j.state === "done") {
       t.ready++;
       t.done += size;
@@ -25,9 +29,14 @@ export function totals(jobs: Job[]) {
     else t.active++;
     // Only bytes arriving from the network count as speed; rereading a file
     // that is already here is much faster and would promise too much.
-    if (j.state === "running" && j.live?.phase === "downloading") t.speed += j.live.speed || 0;
+    if (moving) t.speed += j.live?.speed || 0;
   }
   t.left = Math.max(0, t.size - t.done);
+  // The time left comes from what arrived over the last few minutes, not
+  // from this second's speed, so it counts down instead of leaping about.
+  const e = estimate("all");
+  t.eta = t.active ? e.track(Date.now(), rows, t.left) : undefined;
+  if (e.rate > 0) t.speed = e.rate;
   return t;
 }
 
@@ -65,7 +74,10 @@ function describe(j: Job): { label: string; detail: string; pct: number } {
       return { label: "Checking", detail: `Reading back what was already here // ${sofar}`, pct };
     case "downloading": {
       const left = size - done;
-      const pace = speed > 0 ? ` // ${bytes(speed)}/s // ${left > 0 ? `about ${duration(left / speed)} left` : "nearly there"}` : "";
+      const e = estimate(j.id);
+      const eta = e.track(Date.now(), [{ id: j.id, done, moving: true }], left);
+      const rate = e.rate || speed;
+      const pace = rate > 0 ? ` // ${bytes(rate)}/s${left <= 0 ? " // nearly there" : eta ? ` // about ${duration(rounded(eta))} left` : ""}` : "";
       return { label: "Downloading", detail: sofar + pace, pct };
     }
     case "installing":
@@ -98,7 +110,7 @@ export function JobSummary({ status }: { status: Status }) {
           {t.active > 0 && `Downloading: ${t.ready} of ${t.count} ready, ${bytes(t.left)} to go`}
           {t.failed > 0 && `${t.active ? ". " : ""}${t.failed} did not work`}
         </strong>
-        <span class="small">{t.speed > 0 ? `${bytes(t.speed)}/s, about ${duration(t.left / t.speed)} left` : "See the downloads"}</span>
+        <span class="small">{t.eta ? `${bytes(t.speed)}/s, about ${duration(rounded(t.eta))} left` : t.speed > 0 ? `${bytes(t.speed)}/s` : "See the downloads"}</span>
       </div>
       <Bar pct={pct} label="All downloads" />
     </Link>
@@ -178,7 +190,7 @@ export function Downloads({ status }: { status: Status }) {
               </div>
               <div>
                 <dt>Time left</dt>
-                <dd>{t.speed > 0 ? duration(t.left / t.speed) : "–"}</dd>
+                <dd>{t.eta ? `about ${duration(rounded(t.eta))}` : t.speed > 0 ? "working it out" : "–"}</dd>
               </div>
             </dl>
             <Bar pct={pct} label="All downloads" big />

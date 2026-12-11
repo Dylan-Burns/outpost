@@ -79,7 +79,7 @@ runs entirely on the device and answers from the downloaded library; for common 
 own vetted notes with their sources.
 
 To review quickly: on first launch, tap "I understand", keep the first selection (about the size of the space
-shown), and tap Continue until "Start downloading". The smallest titles arrive within a minute; then turn on
+shown), and tap Continue, then Start. The smallest titles arrive within a minute; then turn on
 Airplane Mode and use Library, Search and Maps. The assistant needs its model file (about 1 GB) to download first.
 
 ## Screenshots

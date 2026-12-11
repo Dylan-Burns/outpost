@@ -283,7 +283,7 @@ export function Wizard({ status, refresh, onDone }: { status: Status; refresh: (
           <button class="btn primary" onClick={next}>Continue</button>
         ) : (
           <button class="btn primary" onClick={finish} disabled={busy || over}>
-            {busy ? <span class="spinner" /> : p.add.length ? "Start downloading" : "Finish setup"}
+            {busy ? <span class="spinner" /> : p.add.length ? "Start" : "Finish setup"}
           </button>
         )}
       </div>
