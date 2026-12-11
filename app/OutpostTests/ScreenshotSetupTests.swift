@@ -5,7 +5,7 @@ import XCTest
 /// App Store screenshots: run it, then launch the app (optionally with
 /// OUTPOST_START_PATH) and take the pictures. Runs only with
 /// OUTPOST_SCREENSHOT_SETUP=1 (TEST_RUNNER_ prefixed for xcodebuild), since
-/// it downloads about 250 MB into the real folder.
+/// it downloads about 600 MB into the real folder.
 @MainActor
 final class ScreenshotSetupTests: XCTestCase {
     func testSetUpALibraryForScreenshots() async throws {
@@ -20,7 +20,9 @@ final class ScreenshotSetupTests: XCTestCase {
         let (code, chosen) = try await api.post("/api/setup/complete", [
             "nodeName": Device.name, "apps": ["library": true, "maps": true, "assistant": true],
             "selection": ["wikipedia": "", "tiers": [String: String](), "regions": ["map-usa-dc"], "models": [String](),
-                          "extra": ["zimgit-medicine_en", "zimgit-water_en", "wikipedia_en_knots_maxi", "nhs.uk_en_medicines"]],
+                          "extra": ["zimgit-medicine_en", "zimgit-water_en", "wikipedia_en_knots_maxi", "nhs.uk_en_medicines",
+                                  "zimgit-food-preparation_en", "irp.fas.org_en_military-medicine", "ham.stackexchange.com_en_all",
+                                  "sustainability.stackexchange.com_en_all", "wiktionary_en-simple_all_nopic", "based.cooking_en_all"]],
         ])
         XCTAssertEqual(code, 200, "\(String(describing: chosen))")
         try await waitUntil("the library and the map to download", timeout: 1800) {

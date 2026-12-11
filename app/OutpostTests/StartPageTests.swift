@@ -9,10 +9,11 @@ final class StartPageTests: XCTestCase {
     func testAPathOpensThatPage() {
         XCTAssertEqual(StartPage.url(home, path: "/maps").absoluteString, "http://127.0.0.1:50123/maps")
         XCTAssertEqual(StartPage.url(home, path: "/library").absoluteString, "http://127.0.0.1:50123/library")
+        XCTAssertEqual(StartPage.url(home, path: "/search?q=clean+water").absoluteString, "http://127.0.0.1:50123/search?q=clean+water")
     }
 
     func testAnythingElseOpensHome() {
-        for bad in [nil, "", "maps", "//evil.example/", "http://evil.example/", "/maps?x=1", "/../x"] {
+        for bad in [nil, "", "maps", "//evil.example/", "http://evil.example/", "/maps?x=1", "/../x", "/search?q=a&x=1", "/search?q=<b>", "/search?q="] {
             XCTAssertEqual(StartPage.url(home, path: bad), home, "\(bad ?? "nil")")
         }
     }

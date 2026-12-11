@@ -179,6 +179,12 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "the library is not running")
 		return
 	}
+	if !s.Kiwix.Loaded() {
+		// Just after starting, the books are not in yet: say so, so the
+		// page waits instead of showing "nothing found".
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "The library is still opening.", "opening": true})
+		return
+	}
 	res, total, err := s.Kiwix.Search(r.Context(), q, start, 20)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, "search failed")

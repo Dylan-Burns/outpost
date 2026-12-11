@@ -239,3 +239,34 @@ func (readyEngine) Serve(ctx context.Context, _ int, ready func()) error {
 	<-ctx.Done()
 	return ctx.Err()
 }
+
+// Right after the app starts, the library's server answers before its books
+// are in. A search then says the library is still opening, so the page can
+// wait, instead of a false "nothing found".
+func TestSearchWhileTheLibraryOpens(t *testing.T) {
+	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "no book", http.StatusBadRequest) // as libkiwix answers with no books
+	}))
+	defer engine.Close()
+	port, _ := strconv.Atoi(engine.URL[strings.LastIndexByte(engine.URL, ':')+1:])
+	e := embeddedEnv(t)
+	dir := t.TempDir()
+	e.s.Kiwix = &kiwix.Manager{Port: port, ZimDir: dir, Library: dir + "/library.xml", Engine: readyEngine{}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go e.s.Kiwix.Run(ctx)
+	for !e.s.Kiwix.Running() {
+		time.Sleep(10 * time.Millisecond)
+	}
+	owner := cookie(ownerCookie, testOwner)
+	code, m := e.do("GET", "/api/search?q=water", "", owner)
+	if code != http.StatusServiceUnavailable || m["opening"] != true {
+		t.Fatalf("search before the books are in: %d %v", code, m)
+	}
+	if err := e.s.Kiwix.Rebuild(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if code, m := e.do("GET", "/api/search?q=water", "", owner); code != 200 {
+		t.Fatalf("search once the books are in: %d %v", code, m)
+	}
+}

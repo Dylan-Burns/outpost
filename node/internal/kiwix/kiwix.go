@@ -41,6 +41,7 @@ type Manager struct {
 
 	mu      sync.Mutex
 	running bool
+	loaded  bool // the books have been given to the engine at least once
 	books   int
 	client  *http.Client
 }
@@ -94,6 +95,15 @@ func (m *Manager) Running() bool {
 	return m.running
 }
 
+// Loaded reports whether the books have been given to the engine at least
+// once. Its web server starts first, and a search before then finds nothing
+// that is not really missing.
+func (m *Manager) Loaded() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loaded
+}
+
 // Books is the number of archives in the library file.
 func (m *Manager) Books() int {
 	m.mu.Lock()
@@ -126,6 +136,7 @@ func (m *Manager) Rebuild(ctx context.Context, files []string) error {
 	}
 	m.mu.Lock()
 	m.books = count
+	m.loaded = true
 	m.mu.Unlock()
 	if len(failed) > 0 {
 		return &RebuildError{Files: failed}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { api, streamChat, type Apps, type CatalogResponse, type Selection, type Status } from "./api";
+import { api, ApiError, streamChat, type Apps, type CatalogResponse, type Selection, type Status } from "./api";
 import { JobSummary } from "./downloads";
 import { bytes, count, duration, libraryBase, newer } from "./format";
 import { CopyLine } from "./copyline";
@@ -129,14 +129,35 @@ export function Search({ status }: { status: Status }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const base = libraryBase(status.libraryPort);
+  const [opening, setOpening] = useState(false);
   useEffect(() => {
     if (!query) return;
+    let live = true;
+    let timer = 0;
     setBusy(true);
     setErr("");
-    api.get<{ results: Hit[]; total: number }>(`/api/search?q=${encodeURIComponent(query)}&start=${start}`).then(
-      (r) => (setRes(r), setBusy(false)),
-      (e) => (setErr(e.message), setBusy(false)),
-    );
+    const ask = () =>
+      api.get<{ results: Hit[]; total: number }>(`/api/search?q=${encodeURIComponent(query)}&start=${start}`).then(
+        (r) => live && (setOpening(false), setRes(r), setBusy(false)),
+        (e) => {
+          if (!live) return;
+          // Just after Outpost starts, the library is still opening: wait
+          // for it rather than show an empty answer.
+          if (e instanceof ApiError && e.status === 503) {
+            setOpening(true);
+            timer = window.setTimeout(ask, 1000);
+            return;
+          }
+          setOpening(false);
+          setErr(e.message);
+          setBusy(false);
+        },
+      );
+    ask();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
   }, [query, start]);
   return (
     <div class="stack">
@@ -153,7 +174,7 @@ export function Search({ status }: { status: Status }) {
         <input type="search" value={q} placeholder="e.g. purify water, set a broken bone, rebuild a carburetor" onInput={(e) => setQ((e.target as HTMLInputElement).value)} aria-label="Search terms" autofocus />
         <button class="btn primary">Search</button>
       </form>
-      {busy && <p class="muted"><span class="spinner" /> Searching…</p>}
+      {busy && <p class="muted"><span class="spinner" /> {opening ? "The library is opening…" : "Searching…"}</p>}
       {err && <p class="alert warn">{err}</p>}
       {res && !busy && (
         <div>

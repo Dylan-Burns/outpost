@@ -124,3 +124,20 @@ func TestPortChangesSafely(t *testing.T) {
 		t.Fatalf("Base() = %s", m.Base())
 	}
 }
+
+// The engine's web server starts before its books are given to it. Until the
+// first Rebuild is done the library is not loaded, so a search then is not
+// an honest "nothing found".
+func TestLoadedOnlyOnceTheBooksAreIn(t *testing.T) {
+	dir := t.TempDir()
+	m := &Manager{ZimDir: dir, Library: filepath.Join(dir, "library.xml"), Engine: &fakeEngine{}}
+	if m.Loaded() {
+		t.Fatal("loaded before any books were given")
+	}
+	if err := m.Rebuild(context.Background(), []string{"a.zim"}); err != nil {
+		t.Fatal(err)
+	}
+	if !m.Loaded() {
+		t.Fatal("not loaded after the books were given")
+	}
+}
