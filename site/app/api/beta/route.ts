@@ -10,18 +10,33 @@ const MAX_BODY = 2048;
 // for a person who mistyped, not for someone filling the list.
 const WINDOW_MS = 10 * 60 * 1000;
 const PER_WINDOW = 5;
-// However many instances run, the list takes at most this many an hour.
-const PER_HOUR_ALL = 300;
+// A flood guard for the database, however many instances run: far above
+// any real rate of people asking, so it only ever stops a flood.
+const PER_HOUR_ALL = 2000;
+const MAX_TRACKED = 10_000;
 const seen = new Map<string, number[]>();
+let lastSweep = 0;
+
+// One person on IPv6 may hold a whole /64; count it as one address.
+function key(ip: string): string {
+  return ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip;
+}
 
 function limited(ip: string): boolean {
   const now = Date.now();
-  const recent = (seen.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
+  const k = key(ip);
+  const recent = (seen.get(k) ?? []).filter((t) => now - t < WINDOW_MS);
   recent.push(now);
-  seen.set(ip, recent);
-  if (seen.size > 10_000) {
-    // Forget only addresses that have gone quiet, never the busy ones.
-    for (const [k, ts] of seen) if (now - ts[ts.length - 1] >= WINDOW_MS) seen.delete(k);
+  seen.delete(k); // re-inserted last, so the map's order is oldest first
+  seen.set(k, recent);
+  if (seen.size > MAX_TRACKED && now - lastSweep > 60_000) {
+    lastSweep = now;
+    for (const [a, ts] of seen) if (now - ts[ts.length - 1] >= WINDOW_MS) seen.delete(a);
+  }
+  // Never more than the cap: the longest-quiet addresses go first.
+  for (const a of seen.keys()) {
+    if (seen.size <= MAX_TRACKED) break;
+    seen.delete(a);
   }
   return recent.length > PER_WINDOW;
 }
@@ -78,7 +93,10 @@ export async function POST(req: Request) {
     const { sql, ready } = db();
     await ready;
     const [{ n }] = await sql`SELECT count(*)::int AS n FROM beta_requests WHERE created_at > now() - interval '1 hour'`;
-    if (n >= PER_HOUR_ALL) return reply(429, { error: "Lots of people are asking right now. Please try again in an hour." });
+    if (n >= PER_HOUR_ALL) {
+      console.warn(`beta requests: ${n} in the last hour; refusing more until it slows`);
+      return reply(429, { error: "Lots of people are asking right now. Please try again in an hour." });
+    }
     // Asking twice is fine: the first request stands, and the answer is the
     // same, so the form never tells anyone whose email is already listed.
     await sql`INSERT INTO beta_requests (first_name, last_name, email)
