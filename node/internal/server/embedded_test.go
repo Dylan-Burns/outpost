@@ -1,12 +1,18 @@
 package server
 
 import (
+	"context"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Dylan-Burns/outpost/node/internal/kiwix"
 )
 
 const (
@@ -178,4 +184,58 @@ func TestRemoveImported(t *testing.T) {
 	if code, _ := e.do("POST", "/api/imports/remove", `{"id":"wikipedia_en_top_maxi"}`, hdr); code != 400 {
 		t.Fatalf("removing a catalog item this way: %d, want 400", code)
 	}
+}
+
+// The library page the reader sees comes from the engine under its secret
+// root, with the root taken out of the page; the engine's own port answers
+// nothing without the root.
+func TestLibraryUnderASecretRoot(t *testing.T) {
+	const root = "/ksecret0123456789"
+	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, root+"/") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<a href="` + root + `/content/water/A/Next">next</a> page ` + strings.TrimPrefix(r.URL.Path, root)))
+	}))
+	defer engine.Close()
+	port, _ := strconv.Atoi(engine.URL[strings.LastIndexByte(engine.URL, ':')+1:])
+	e := embeddedEnv(t)
+	e.s.Kiwix = &kiwix.Manager{Port: port, Root: root, Engine: readyEngine{}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go e.s.Kiwix.Run(ctx)
+	for !e.s.Kiwix.Running() {
+		time.Sleep(10 * time.Millisecond)
+	}
+	req, _ := http.NewRequest("GET", e.lib.URL+"/content/water/A/Boiling", nil)
+	req.Header.Set("Cookie", readerCookie+"="+testReader)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || string(b) != `<a href="/content/water/A/Next">next</a> page /content/water/A/Boiling` {
+		t.Fatalf("library page: %d %q", resp.StatusCode, b)
+	}
+	stranger, err := http.Get(engine.URL + "/content/water/A/Boiling")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stranger.Body.Close()
+	if stranger.StatusCode != 404 {
+		t.Fatalf("the engine's port without the root: %d", stranger.StatusCode)
+	}
+}
+
+// readyEngine is a library engine that is simply there.
+type readyEngine struct{}
+
+func (readyEngine) SetBooks(context.Context, []string) (int, error) { return 0, nil }
+func (readyEngine) Serve(ctx context.Context, _ int, ready func()) error {
+	ready()
+	<-ctx.Done()
+	return ctx.Err()
 }

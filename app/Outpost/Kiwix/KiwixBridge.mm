@@ -36,8 +36,9 @@ static NSError *KiwixError(NSString *message) {
 - (instancetype)init {
     if ((self = [super init])) {
         _library = kiwix::Library::create();
-        // No date-less aliases, as the node runs kiwix-serve (--nodatealiases).
-        _names = std::make_shared<kiwix::UpdatableNameMapper>(_library, false);
+        // With date-less aliases, as the node runs kiwix-serve (--nodatealiases
+        // adds them, despite its name): the Library page links to them.
+        _names = std::make_shared<kiwix::UpdatableNameMapper>(_library, true);
     }
     return self;
 }
@@ -94,12 +95,17 @@ static NSError *KiwixError(NSString *message) {
 }
 
 - (BOOL)startOnPort:(NSInteger)port error:(NSError **)error {
+    return [self startOnPort:port root:@"" error:error];
+}
+
+- (BOOL)startOnPort:(NSInteger)port root:(NSString *)root error:(NSError **)error {
     std::lock_guard<std::mutex> guard(_lock);
     [self stopLocked];
     try {
         auto server = std::make_unique<kiwix::Server>(_library, _names);
         // The settings the node gives kiwix-serve.
         server->setAddress("127.0.0.1");
+        if (root.length > 0) server->setRoot(std::string(root.UTF8String));
         server->setPort((int)port);
         server->setNbThreads(4);
         server->setMultiZimSearchLimit(50);

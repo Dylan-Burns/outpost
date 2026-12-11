@@ -34,6 +34,10 @@ type Manager struct {
 	// Engine serves the library. Nil means the kiwix-serve and kiwix-manage
 	// programs at ServeBin and ManageBin.
 	Engine Engine
+	// Root, when set, is a secret path the engine serves everything under
+	// (the Apple app: other apps on the device can reach the port, and get
+	// nothing without it). Requests add it; paths handed on lose it.
+	Root string
 
 	mu      sync.Mutex
 	running bool
@@ -42,7 +46,18 @@ type Manager struct {
 }
 
 // Base returns the loopback URL of kiwix-serve.
-func (m *Manager) Base() string { return "http://127.0.0.1:" + strconv.Itoa(m.port()) }
+func (m *Manager) Base() string { return "http://" + m.Host() + m.Root }
+
+// Host is the engine's address, without the root.
+func (m *Manager) Host() string { return "127.0.0.1:" + strconv.Itoa(m.port()) }
+
+// Unroot removes the root from a path the engine wrote.
+func (m *Manager) Unroot(p string) string {
+	if m.Root != "" && strings.HasPrefix(p, m.Root+"/") {
+		return strings.TrimPrefix(p, m.Root)
+	}
+	return p
+}
 
 // SetPort moves the library to another loopback port; it takes effect the
 // next time the engine starts.
@@ -247,12 +262,13 @@ func (m *Manager) SearchIn(ctx context.Context, query string, books []string, st
 	total, _ := strconv.Atoi(strings.NewReplacer(",", "", ".", "", " ", "", " ", "").Replace(feed.Channel.Total))
 	out := make([]Result, 0, len(feed.Channel.Items))
 	for _, it := range feed.Channel.Items {
-		if !strings.HasPrefix(it.Link, "/content/") {
+		link := m.Unroot(it.Link)
+		if !strings.HasPrefix(link, "/content/") {
 			continue
 		}
 		out = append(out, Result{
 			Title:   StripTags(it.Title.Inner),
-			Path:    it.Link,
+			Path:    link,
 			Snippet: StripTags(it.Description.Inner),
 			Book:    StripTags(it.Book.Title),
 		})

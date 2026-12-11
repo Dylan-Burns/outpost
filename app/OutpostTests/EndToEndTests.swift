@@ -58,6 +58,16 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(text?.contains("Boil water") == true, "the archive's page: \(text ?? "")")
         step("searched and read offline")
 
+        // Each book on the Library page opens (its link uses the name
+        // without the date).
+        let library = try await api.get("/api/library") as? [String: Any]
+        let book = try XCTUnwrap((library?["books"] as? [[String: Any]])?.first, "the Library page lists no book")
+        let bookPath = try XCTUnwrap(book["path"] as? String)
+        try await reader.load(try XCTUnwrap(URL(string: node.libraryURL!.absoluteString + bookPath + "/")))
+        let home = try await reader.run("return document.title + ' ' + document.body.textContent") as? String
+        XCTAssertFalse(home?.localizedCaseInsensitiveContains("not found") ?? true, "the Library page's link: \(home ?? "")")
+        XCTAssertTrue(home?.contains("Boil water") == true, "the book's main page: \(home ?? "")")
+
         // The map was cut inside the app from the planet, and is served.
         var req = URLRequest(url: URL(string: "/maps/files/map-world.pmtiles", relativeTo: api.base)!)
         req.setValue("outpost_owner=\(api.owner)", forHTTPHeaderField: "Cookie")

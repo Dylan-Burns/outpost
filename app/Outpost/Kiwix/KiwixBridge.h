@@ -17,6 +17,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Serves the library on 127.0.0.1:port, replacing a server already running.
 - (BOOL)startOnPort:(NSInteger)port error:(NSError **)error;
 
+/// The same, with everything under `root` (a secret path, so other apps on
+/// the device that find the port get nothing).
+- (BOOL)startOnPort:(NSInteger)port root:(NSString *)root error:(NSError **)error;
+
 /// Stops the server, if one runs.
 - (void)stop;
 

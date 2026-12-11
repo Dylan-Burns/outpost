@@ -74,4 +74,31 @@ final class KiwixBridgeTests: XCTestCase {
         XCTAssertEqual(failed.count, 1)
         XCTAssertEqual(bridge.bookCount, 1)
     }
+
+    /// Catalog archives are dated (wikipedia_en_x_2026-12.zim) and the
+    /// Library page links to each by its name without the date, as
+    /// kiwix-serve --nodatealiases serves them on a computer.
+    func testDatedArchivesAnswerToTheirUndatedName() async throws {
+        let dated = temporaryFolder(self).appendingPathComponent("small_2026-12.zim")
+        try FileManager.default.copyItem(at: try fixture("small", "zim"), to: dated)
+        XCTAssertEqual(bridge.setBooks([dated.path]), [])
+        let port = freePort()
+        try bridge.start(onPort: port)
+        let (code, body) = try await fetch("http://127.0.0.1:\(port)/content/small/Water")
+        XCTAssertEqual(code, 200)
+        XCTAssertTrue(body.contains("Boil water"), body)
+    }
+
+    /// Under a secret root, the engine's port gives nothing to anyone who
+    /// does not know it (Review focus 4).
+    func testServesOnlyUnderTheRoot() async throws {
+        _ = bridge.setBooks([try smallZim()])
+        let port = freePort()
+        try bridge.start(onPort: port, root: "/ksecret123")
+        let (outside, _) = try await fetch("http://127.0.0.1:\(port)/content/small/Water")
+        XCTAssertEqual(outside, 404)
+        let (inside, body) = try await fetch("http://127.0.0.1:\(port)/ksecret123/content/small/Water")
+        XCTAssertEqual(inside, 200)
+        XCTAssertTrue(body.contains("Boil water"))
+    }
 }

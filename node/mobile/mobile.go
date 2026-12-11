@@ -59,9 +59,10 @@ type Host interface {
 	// line) the library, and returns the base names of those that would not
 	// open, one per line.
 	LibrarySetBooks(pathsByLine string) (string, error)
-	// LibraryStart runs the library's web server on 127.0.0.1:port, and
-	// returns once it is listening.
-	LibraryStart(port int) error
+	// LibraryStart runs the library's web server on 127.0.0.1:port, serving
+	// everything under root (a secret path: other apps on the device can
+	// reach the port), and returns once it is listening.
+	LibraryStart(port int, root string) error
 	// LibraryStop stops it.
 	LibraryStop()
 	// PDFPages returns the text of each page of a PDF, as a JSON list.
@@ -229,8 +230,14 @@ func Start(cfg *Config, host Host) (*Node, error) {
 		logw.Close()
 		return nil, err
 	}
+	secret, err := auth.NewToken()
+	if err != nil {
+		logw.Close()
+		return nil, err
+	}
+	root := "/k" + strings.NewReplacer("-", "", "_", "").Replace(secret)
 	kw := &kiwix.Manager{ZimDir: dirs["zim"], Library: filepath.Join(dirs["kiwix"], "library.xml"), Port: kiwixPort,
-		Logger: logger, Engine: hostLibrary{host}}
+		Logger: logger, Engine: hostLibrary{host, root}, Root: root}
 	engine := &localai.Engine{Dir: dirs["models"], PartDir: dirs["downloads"], DL: dl, Catalog: prov.Current, Name: c.LLMName}
 	if c.HasLLM {
 		engine.Run = hostRunner{host}
@@ -474,7 +481,10 @@ func (n *Node) Stop() {
 // --- the host's parts, as the node's interfaces -------------------------
 
 // hostLibrary is the library engine inside the app (libkiwix).
-type hostLibrary struct{ h Host }
+type hostLibrary struct {
+	h    Host
+	root string
+}
 
 func (l hostLibrary) SetBooks(_ context.Context, paths []string) (int, error) {
 	failed, err := l.h.LibrarySetBooks(strings.Join(paths, "\n"))
@@ -494,7 +504,7 @@ func (l hostLibrary) SetBooks(_ context.Context, paths []string) (int, error) {
 }
 
 func (l hostLibrary) Serve(ctx context.Context, port int, ready func()) error {
-	if err := l.h.LibraryStart(port); err != nil {
+	if err := l.h.LibraryStart(port, l.root); err != nil {
 		return err
 	}
 	ready()

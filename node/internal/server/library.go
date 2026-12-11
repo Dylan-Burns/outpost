@@ -1,9 +1,13 @@
 package server
 
 import (
+	"bytes"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -27,13 +31,25 @@ func (s *Server) LibraryHandler() http.Handler {
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			t := *target
-			t.Host = strings.TrimPrefix(s.Kiwix.Base(), "http://")
+			t.Host = s.Kiwix.Host()
 			pr.SetURL(&t)
 			pr.Out.Host = t.Host
 			pr.Out.Header.Del("Cookie") // kiwix has no use for the dashboard session
+			if root := s.Kiwix.Root; root != "" {
+				// The engine serves under its secret root (the Apple app).
+				pr.Out.URL.Path = root + pr.In.URL.Path
+				if pr.In.URL.RawPath != "" {
+					pr.Out.URL.RawPath = root + pr.In.URL.RawPath
+				}
+				// Plain bodies, so the root can be taken out of them.
+				pr.Out.Header.Del("Accept-Encoding")
+			}
 		},
 		FlushInterval: 100 * time.Millisecond,
 		ModifyResponse: func(resp *http.Response) error {
+			if err := unroot(resp, s.Kiwix.Root); err != nil {
+				return err
+			}
 			h := resp.Header
 			h.Set("X-Content-Type-Options", "nosniff")
 			h.Set("Referrer-Policy", "no-referrer")
@@ -72,4 +88,34 @@ func (s *Server) LibraryHandler() http.Handler {
 		}
 		proxy.ServeHTTP(w, r)
 	})
+}
+
+// unroot takes the engine's secret root out of a response, so it never
+// reaches a page: out of redirects, and out of text bodies (pages, search
+// results, the catalog) up to 64 MB.
+func unroot(resp *http.Response, root string) error {
+	if root == "" {
+		return nil
+	}
+	if loc := resp.Header.Get("Location"); strings.HasPrefix(loc, root+"/") {
+		resp.Header.Set("Location", strings.TrimPrefix(loc, root))
+	}
+	ct := resp.Header.Get("Content-Type")
+	textual := strings.HasPrefix(ct, "text/") || strings.Contains(ct, "json") || strings.Contains(ct, "xml") || strings.Contains(ct, "javascript")
+	if !textual || resp.Header.Get("Content-Encoding") != "" || resp.ContentLength > 64<<20 {
+		return nil
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20+1))
+	resp.Body.Close()
+	if err != nil {
+		return err
+	}
+	if len(body) > 64<<20 {
+		return errors.New("library page too large")
+	}
+	body = bytes.ReplaceAll(body, []byte(root+"/"), []byte("/"))
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	resp.ContentLength = int64(len(body))
+	resp.Header.Set("Content-Length", strconv.Itoa(len(body)))
+	return nil
 }

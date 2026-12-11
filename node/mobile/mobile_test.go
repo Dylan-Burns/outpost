@@ -24,6 +24,7 @@ type fakeHost struct {
 	lib     net.Listener
 	pdfCall int
 
+	root          string
 	transfers     []string
 	cancels       []string
 	blockTransfer chan struct{}
@@ -36,10 +37,11 @@ func (h *fakeHost) LibrarySetBooks(pathsByLine string) (string, error) {
 	return "", nil
 }
 
-func (h *fakeHost) LibraryStart(port int) error {
+func (h *fakeHost) LibraryStart(port int, root string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.starts = append(h.starts, port)
+	h.root = root
 	// Like the real engine: starting it again replaces what was running.
 	if h.lib != nil {
 		h.lib.Close()
@@ -50,7 +52,14 @@ func (h *fakeHost) LibraryStart(port int) error {
 		return err
 	}
 	h.lib = ln
-	go http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "library page") }))
+	// Like the real engine: nothing outside the root.
+	go http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, root+"/") {
+			http.NotFound(w, r)
+			return
+		}
+		io.WriteString(w, "library page")
+	}))
 	return nil
 }
 
@@ -398,4 +407,37 @@ func post(t *testing.T, n *Node, path, body string) int {
 	}
 	resp.Body.Close()
 	return resp.StatusCode
+}
+
+// Another app on the device that finds the library engine's port gets
+// nothing: the engine serves only under a secret root (Review focus 4).
+func TestTheLibraryEngineIsPrivate(t *testing.T) {
+	n, h, _ := start(t)
+	waitFor(t, func() bool { h.mu.Lock(); defer h.mu.Unlock(); return h.lib != nil }, "the library to start")
+	h.mu.Lock()
+	addr, root := h.lib.Addr().String(), h.root
+	h.mu.Unlock()
+	if len(root) < 40 {
+		t.Fatalf("the root %q is not a secret", root)
+	}
+	resp, err := http.Get("http://" + addr + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 404 {
+		t.Fatalf("the engine's port without the root: %d", resp.StatusCode)
+	}
+	// Through the node, with the reader's pass, the library still opens.
+	req, _ := http.NewRequest("GET", n.LibraryURL()+"/", nil)
+	req.Header.Set("Cookie", "outpost_reader="+n.ReaderToken())
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(b) != "library page" {
+		t.Fatalf("through the node: %q", b)
+	}
 }

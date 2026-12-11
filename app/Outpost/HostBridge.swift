@@ -14,8 +14,8 @@ final class HostBridge: NSObject, MobileHostProtocol, @unchecked Sendable {
         return library.setBooks(paths).joined(separator: "\n")
     }
 
-    func libraryStart(_ port: Int) throws {
-        try library.start(onPort: port)
+    func libraryStart(_ port: Int, root: String?) throws {
+        try library.start(onPort: port, root: root ?? "")
     }
 
     func libraryStop() {

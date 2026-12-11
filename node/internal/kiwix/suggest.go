@@ -40,8 +40,9 @@ func (m *Manager) Catalog(ctx context.Context) ([]Book, error) {
 	var out []Book
 	for _, e := range feed.Entries {
 		for _, l := range e.Links {
-			if l.Type == "text/html" && strings.HasPrefix(l.Href, "/content/") {
-				out = append(out, Book{Name: e.Name, Title: e.Title, Content: strings.Trim(strings.TrimPrefix(l.Href, "/content/"), "/")})
+			href := m.Unroot(l.Href)
+			if l.Type == "text/html" && strings.HasPrefix(href, "/content/") {
+				out = append(out, Book{Name: e.Name, Title: e.Title, Content: strings.Trim(strings.TrimPrefix(href, "/content/"), "/")})
 			}
 		}
 	}
