@@ -88,6 +88,9 @@ func newFixture(t *testing.T) *fixture {
 	dl.IdleTimeout = 5 * time.Second
 	f.cat.Store(parsed)
 	f.m = &Manager{Store: st, Catalog: f.cat.Load, DL: dl, AI: ai.New(srv.URL), Paths: paths, RetryDelay: 50 * time.Millisecond, MaxAttempts: 4, Reserve: 1}
+	// The manager sets its defaults here, before it runs, so a test may
+	// change its settings afterwards without racing with that setup.
+	f.m.init()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	f.cancel = func() { cancel(); <-done }
