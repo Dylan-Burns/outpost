@@ -282,6 +282,5 @@ func (f *fixture) addWorld(t *testing.T) {
 	c := *f.m.Catalog()
 	c.Items = append(append([]catalog.Item(nil), c.Items...), catalog.Item{ID: "world", Kind: catalog.KindMapWorld, Title: "World", Size: 100, MaxZoom: 2})
 	c.MapBuild = "https://example.invalid/planet.pmtiles"
-	parsed := mustIndex(t, &c)
-	f.m.Catalog = func() *catalog.Catalog { return parsed }
+	f.cat.Store(mustIndex(t, &c))
 }

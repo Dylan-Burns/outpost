@@ -21,9 +21,12 @@ import (
 )
 
 type fixture struct {
-	m      *Manager
-	dir    string
-	fails  atomic.Int32 // number of 503s to send before success
+	m     *Manager
+	dir   string
+	fails atomic.Int32 // number of 503s to send before success
+	// cat is the catalog the running manager reads; tests swap it while the
+	// workers run, so it is swapped atomically.
+	cat    atomic.Pointer[catalog.Catalog]
 	cancel context.CancelFunc
 }
 
@@ -83,7 +86,8 @@ func newFixture(t *testing.T) *fixture {
 	dl := NewDownloader("test")
 	dl.AllowHTTP = true
 	dl.IdleTimeout = 5 * time.Second
-	f.m = &Manager{Store: st, Catalog: func() *catalog.Catalog { return parsed }, DL: dl, AI: ai.New(srv.URL), Paths: paths, RetryDelay: 50 * time.Millisecond, MaxAttempts: 4, Reserve: 1}
+	f.cat.Store(parsed)
+	f.m = &Manager{Store: st, Catalog: f.cat.Load, DL: dl, AI: ai.New(srv.URL), Paths: paths, RetryDelay: 50 * time.Millisecond, MaxAttempts: 4, Reserve: 1}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	f.cancel = func() { cancel(); <-done }

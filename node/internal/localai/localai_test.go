@@ -80,7 +80,10 @@ func setup(t *testing.T, handler http.HandlerFunc) (*Engine, *fakeRunner, string
 	dir := t.TempDir()
 	r := &fakeRunner{reply: []string{"Hello", " there", "."}}
 	e := &Engine{Dir: filepath.Join(dir, "models"), PartDir: filepath.Join(dir, "downloads"), DL: dl,
-		Catalog: func() *catalog.Catalog { return c }, Run: r, Name: "llama.cpp test"}
+		Catalog: func() *catalog.Catalog { return c }, Run: r, Name: "llama.cpp test",
+		// Plenty of room, whatever the machine running the tests has: a
+		// model with no size in the catalog may be up to the 64 GB limit.
+		Free: func(string) (uint64, uint64, error) { return 1 << 40, 2 << 40, nil }}
 	return e, r, dir
 }
 

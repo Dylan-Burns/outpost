@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -86,6 +87,9 @@ func TestExtractStopsWhenCancelled(t *testing.T) {
 
 // The pmtiles program is started exactly as the node has always started it.
 func TestExecRunsThePMTilesProgram(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in program is a shell script")
+	}
 	dir := t.TempDir()
 	log := filepath.Join(dir, "calls.log")
 	bin := filepath.Join(dir, "pmtiles")
